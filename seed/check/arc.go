@@ -113,9 +113,11 @@ func (e *环境) 扫体ARC(体 []parse.Statement, 弱 bool) []注 {
 }
 
 // 引用类型 判断类型是否需要 ARC（§1.10.1：文本、列表 在堆上，ARC 管理）。
+// 一.1.1 #5：弱引用/可选/成败/联合 统一走引用类型，让 arc.go 对它们产插入点，
+// 四 emitter 收到注后按 SOpt 降级（一.1.1 #5 定案）。
 func (e *环境) 引用类型(t string) bool {
 	switch 基名(t) {
-	case "文本", "列表":
+	case "文本", "列表", "弱引用", "可选", "成败", "联合":
 		return true
 	}
 	return false
