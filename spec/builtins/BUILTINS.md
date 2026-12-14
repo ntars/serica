@@ -1,6 +1,6 @@
 # §1.4.1 内置名登记（R-SER-12）
 
-> 内置名表 35 项，每项必须在四个目标上有实现，并由 `scripts/acceptance/builtins.sh` 实测。
+> 内置名表 39 项，每项必须在四个目标上有实现，并由 `scripts/acceptance/builtins.sh` 实测。
 > 本文件由脚本核对：名字出现在 `seed/lex/lexer.go` 的内置名表里，且 `builtins.sh` 有对应 `check`。
 
 | # | 内置名 | 类别 | 最小程序（规则段） | 期望输出 | 四目标实现 |
@@ -40,9 +40,13 @@
 | 33 | `发送文本` | 网络 | `句柄记为打开连接【「127.0.0.1:39499」】。 码记为发送文本【句柄、「x」】。 ` | `-1` | runtime_c.txt / go_runtime.go / render_c.go / render_rust.go + emit.go |
 | 34 | `接收文本` | 网络 | `句柄记为打开连接【「127.0.0.1:39499」】。 音记为接收文本【句柄】。 ` | `0` | runtime_c.txt / go_runtime.go / render_c.go / render_rust.go + emit.go |
 | 35 | `关闭连接` | 网络 | `关闭连接【0】。 ` | `1` | runtime_c.txt / go_runtime.go / render_c.go / render_rust.go + emit.go |
+| 36 | `解析域名` | 网络 | `甲记为解析域名【「example.com」】。 输出：甲。` | `IPv4 地址` | render_c.go / go_runtime.go / render_rust.go / runtime_c.txt + emit.go（C/Rust 纯 std；Go 用 net.LookupIP） |
+| 37 | `请求HTTP` | 网络 | `甲记为请求HTTP【「http://example.com:80/」】。 输出：甲。` | `响应体文本` | 同上（GET，host 先 DNS 解析；C/Rust 手写 HTTP 行解析） |
+| 38 | `读取HTTP头` | 网络 | `甲记为读取HTTP头【「http://example.com:80/」、「内容类型」】。 输出：甲。` | `头值文本` | 同上（汉字头名映射：内容类型→Content-Type 等） |
+| 39 | `读取HTTP状态` | 网络 | `甲记为读取HTTP状态【「http://example.com:80/」】。 输出：甲。` | `200/…` | 同上（首行状态码） |
 
 ## 核对方式
 
-- 名字表来源：`seed/lex/lexer.go` 的 `内置名表`（35 项；29–35 是 T-M8-02 的外围映射（进程/环境/网络），按 §1.21 / R-SER-12 登记）。
-- 四目标实测：`bash scripts/acceptance/builtins.sh` → `builtins：140/140 OK`（35 项 × 4 目标）。
-- 登记核对：`bash scripts/acceptance/semantics.sh` 同时检查本文件 35 行与名字表一致。
+- 名字表来源：`seed/lex/lexer.go` 的 `内置名表`（39 项；29–35 是 T-M8-02 的外围映射（进程/环境/网络），36–39 是一.5 #3 网络原语（DNS/HTTP），按 §1.21 / R-SER-12 登记）。
+- 四目标实测：`bash scripts/acceptance/builtins.sh` → `builtins：156/156 OK`（39 项 × 4 目标）。
+- 登记核对：`bash scripts/acceptance/semantics.sh` 同时检查本文件 39 行与名字表一致。

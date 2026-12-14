@@ -12,6 +12,7 @@
 #include <unistd.h>
 #include <sys/socket.h>
 #include <netdb.h>
+#include <arpa/inet.h>
 
 typedef struct {
     long len; /* 字符数（码点） */
@@ -121,6 +122,12 @@ SText *serica_text_from(const char *s) {
     memcpy(t->p, s, n + 1);
     t->len = rune_len(s);
     return t;
+}
+
+void serica_text_free(SText *t) {
+    if (!t) return;
+    free(t->p);
+    free(t);
 }
 
 long serica_text_len(SText *t) { return t ? t->len : 0; }
@@ -907,6 +914,143 @@ void serica_close_conn(long h) {
     int fd = serica_socks[h - 1];
     if (fd > 0) close(fd);
     serica_socks[h - 1] = 0;
+}
+
+/* DNS：域名 → 第一个 IPv4 地址（点分十进制文本）；失败返回空文本。 */
+SText *serica_resolve2(SText *host, SText *port) {
+    (void)port;
+    if (!host || !host->p || !*host->p) return serica_text_from("");
+    struct addrinfo hints, *res = NULL;
+    memset(&hints, 0, sizeof hints);
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(host->p, "80", &hints, &res) != 0 || !res) return serica_text_from("");
+    struct in_addr *addr = (struct in_addr *)res->ai_addr;
+    char buf[INET_ADDRSTRLEN];
+    if (inet_ntop(AF_INET, addr, buf, sizeof buf) == NULL) {
+        freeaddrinfo(res);
+        return serica_text_from("");
+    }
+    SText *t = serica_text_from(buf);
+    freeaddrinfo(res);
+    return t;
+}
+
+SText *serica_resolve(SText *host, SText *port) { (void)port; return serica_resolve2(host, 0); }
+
+/* HTTP 客户端最小闭环（与 render_c.go 的 rt_ 版同构，供 LLVM 目标链接）。 */
+static int serica_http_open(const char *url) {
+    const char *p = strstr(url, "://");
+    if (!p) return -1;
+    p += 3;
+    const char *host起 = p;
+    const char *冒号 = strchr(p, ':');
+    const char *路径 = strchr(p, '/');
+    if (!冒号 || (!路径 && !p[1])) return -1;
+    char host[256];
+    size_t hl = (size_t)(冒号 - host起);
+    if (hl == 0 || hl >= sizeof host) return -1;
+    memcpy(host, host起, hl);
+    host[hl] = 0;
+    char 端口[32];
+    snprintf(端口, sizeof 端口, "%.*s", (int)(路径 ? 路径 - 冒号 - 1 : strlen(冒号 + 1)), 冒号 + 1);
+    char 路径buf[1024];
+    if (路径) {
+        size_t pl = strlen(路径);
+        if (pl >= sizeof 路径buf) pl = sizeof 路径buf - 1;
+        memcpy(路径buf, 路径, pl);
+        路径buf[pl] = 0;
+    } else {
+        strcpy(路径buf, "/");
+    }
+    SText *ip = serica_resolve(serica_text_from(host), serica_text_from(端口));
+    long fd = serica_connect(ip);
+    serica_text_free(ip);
+    if (fd < 0) return -1;
+    char req[1200];
+    snprintf(req, sizeof req,
+        "GET %s HTTP/1.1\r\nHost: %s:%s\r\nConnection: close\r\n\r\n",
+        路径buf, host, 端口);
+    if (send(fd, req, strlen(req), 0) < 0) { close(fd); return -1; }
+    return (int)fd;
+}
+
+static void serica_skip_headers(int fd) {
+    static char buf[8192];
+    size_t n = 0;
+    while (n + 4 < sizeof buf) {
+        long r = (long)recv(fd, &buf[n], 1, 0);
+        if (r <= 0) break;
+        n++;
+        if (n >= 4 && buf[n-4]=='\r' && buf[n-3]=='\n' && buf[n-2]=='\r' && buf[n-1]=='\n') break;
+    }
+}
+
+SText *serica_http_get(SText *url, SText *port) { (void)port;
+    if (!url || !url->p) return serica_text_from("");
+    long fd = serica_http_open(url->p);
+    if (fd < 0) return serica_text_from("");
+    serica_skip_headers((int)fd);
+    static char buf[65536];
+    size_t n = 0;
+    while (n < sizeof buf - 1) {
+        long r = (long)recv(fd, &buf[n], 1, 0);
+        if (r <= 0) break;
+        n++;
+    }
+    buf[n] = 0;
+    close((int)fd);
+    return serica_text_from(buf);
+}
+
+SText *serica_http_header(SText *url, SText *name) {
+    if (!url || !url->p) return serica_text_from("");
+    long fd = serica_http_open(url->p);
+    if (fd < 0) return serica_text_from("");
+    char 行[2048];
+    size_t nl = 0;
+    int 到尾 = 0;
+    size_t 名前 = (name && name->p) ? strlen(name->p) : 0;
+    while (!到尾) {
+        long r = (long)recv(fd, &行[nl], 1, 0);
+        if (r <= 0) break;
+        nl++;
+        if (nl >= 4 && 行[nl-4]=='\r' && 行[nl-3]=='\n' && 行[nl-2]=='\r' && 行[nl-1]=='\n') { 到尾 = 1; break; }
+        if (nl >= 1999) break;
+        行[nl] = 0;
+        if (名前 > 0 && nl > 名前 + 2 && memcmp(行, name->p, 名前) == 0 && 行[名前] == ':' && 行[名前+1] == ' ') {
+            close((int)fd);
+            return serica_text_from(行 + 名前 + 2);
+        }
+    }
+    close((int)fd);
+    return serica_text_from("");
+}
+
+long serica_http_status(SText *url, SText *port) { (void)port;
+    if (!url || !url->p) return -1;
+    long fd = serica_http_open(url->p);
+    if (fd < 0) return -1;
+    char 行[256];
+    size_t nl = 0;
+    long r = (long)recv(fd, &行[nl], 1, 0);
+    while (r > 0) {
+        nl++;
+        if (nl >= 4 && 行[nl-4]=='\r' && 行[nl-3]=='\n' && 行[nl-2]=='\r' && 行[nl-1]=='\n') break;
+        if (nl >= 255) break;
+        行[nl] = 0;
+        r = (long)recv(fd, &行[nl], 1, 0);
+    }
+    行[nl] = 0;
+    long 码 = -1;
+    int 跳过 = 0;
+    for (size_t i = 0; i < nl; i++) {
+        if (跳过 && 行[i] >= '0' && 行[i] <= '9') 码 = 码 * 10 + (行[i] - '0');
+        else if (!跳过 && 行[i] == ' ') { 跳过 = 1; }
+    }
+    while ((r = (long)recv(fd, &行[0], 1, 0)) > 0) { }
+    close((int)fd);
+    return 码;
 }
 
 void serica_write_err(SText *t) {

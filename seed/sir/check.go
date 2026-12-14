@@ -308,6 +308,10 @@ func 校验函数(n *Node, 类型名 map[string]bool, 函数名 map[string]bool,
 	if 结果 != nil && 结果.At(1) != nil && !类型已知(结果.At(1), 本类型) {
 		错误 = append(错误, Error{Line: 位置行(结果), Message: fmt.Sprintf("类型引用缺失：「%s」未定义", 类型文本(结果.At(1)))})
 	}
+	// 一.5.4 FFI：外部函数体是 (body "ccall") 占位标记，没有可校验的子语句。
+	if 体.At(1) != nil && 体.At(1).Atom == "ccall" {
+		return 错误
+	}
 	错误 = append(错误, 校验体(体, 已定义, 本类型)...)
 	return 错误
 }
@@ -340,6 +344,9 @@ func 校验体(体 *Node, 已定义 map[string]bool, 类型名 map[string]bool) 
 			continue
 		case "inline-asm":
 			// §1.15 汇编段：整段是原样输出的文本，没有子语句可校验。
+			continue
+		case "ccall":
+			// 一.5.4 FFI：外部函数声明的体是占位标记，不是可执行语句。
 			continue
 		case "setptr":
 			// §1.15 解引用写：目标是表达式（地址），不是名字

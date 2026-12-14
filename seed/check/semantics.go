@@ -127,6 +127,12 @@ func (s *语义检查) 检查(art *parse.Article) {
 			s.系统层 = true
 			s.扫体(v.Body)
 			s.系统层 = false
+		case *parse.ExternalSection:
+			// 一.5.4 FFI：外部函数声明，检查类型引用合法性
+			s.查类型引用(v.ResultType)
+			for _, p := range v.Params {
+				s.查类型引用(p.TypeRef)
+			}
 		case *parse.ThreadSection:
 			s.扫体(v.Body)
 		case *parse.RuleSection:

@@ -163,6 +163,15 @@ func (e *环境) 收集(art *parse.Article) {
 				形参类型 = append(形参类型, e.归一(p.TypeRef))
 			}
 			e.函数参[s.Name] = 形参类型
+		case *parse.ExternalSection:
+			// 一.5.4 FFI：外部函数登记签名（调用时按 C ABI 对账实参）
+			外部签名[s.Name] = func() []string {
+				出 := make([]string, 0, len(s.Params))
+				for _, p := range s.Params {
+					出 = append(出, e.归一(p.TypeRef))
+				}
+				return 出
+			}()
 		case *parse.GenericSection:
 			e.函数[s.Name] = s.ResultType
 			泛形参 := make([]string, 0, len(s.Params))
@@ -637,7 +646,12 @@ func (e *环境) 检查语句(st parse.Statement) {
 			e.推断(a)
 		}
 		// 无返回值调用也要对账形参（§1.6 句式 14），否则 `真假` 能一路传到整数形参
-		if 形参, ok := e.函数参[s.Name]; ok {
+		// 外部函数（一.5.4 FFI）与内部函数同等对账（同包，直接引用 外部签名）
+		形参 := e.函数参[s.Name]
+		if 形参 == nil {
+			形参 = 外部签名[s.Name]
+		}
+		if 形参 != nil {
 			if len(s.Args) != len(形参) {
 				e.报("参数个数不符：「%s」要 %d 个，实给 %d 个（§1.6 句式 14）", s.Name, len(形参), len(s.Args))
 				return

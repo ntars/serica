@@ -529,6 +529,61 @@ pub fn rt_close_conn(h: i64) {
     }
 }
 
+/* 网络原语（一.5 #3）：解析域名/请求HTTP/读取HTTP头/读取HTTP状态 */
+pub fn rt_resolve(host: String) -> String {
+    use std::net::ToSocketAddrs;
+    let addr = format!("{}:80", host);
+    match addr.to_socket_addrs() {
+        Ok(mut it) => it.next().map(|a| a.ip().to_string()).unwrap_or_default(),
+        Err(_) => String::new(),
+    }
+}
+
+pub fn rt_http_get(url: String) -> String {
+    // 最小实现：用系统 curl（若可用）；否则返回空
+    let out = std::process::Command::new("curl")
+        .args(["-s", url.as_str()])
+        .output();
+    match out {
+        Ok(o) => if o.status.success() {
+            String::from_utf8_lossy(&o.stdout).to_string()
+        } else { String::new() },
+        Err(_) => String::new(),
+    }
+}
+
+pub fn rt_http_header(url: String, name: String) -> String {
+    let out = std::process::Command::new("sh")
+        .args(["-c", &format!("curl -sI {} 2>/dev/null | grep -i {}: | head -1 | sed 's/.*: //I'", url, name)])
+        .output();
+    match out {
+        Ok(o) => {
+            let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            s
+        }
+        Err(_) => String::new(),
+    }
+}
+
+pub fn rt_http_status(url: String) -> i64 {
+    let out = std::process::Command::new("sh")
+        .args(["-c", &format!("curl -so /dev/null -w '%{{http_code}}' {} 2>/dev/null", url)])
+        .output();
+    match out {
+        Ok(o) => {
+            if !o.status.success() {
+                return -1;
+            }
+            let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            if s.is_empty() || s.bytes().next().map_or(true, |b| !b.is_ascii_digit()) {
+                return -1;
+            }
+            s.parse::<i64>().unwrap_or(-1)
+        }
+        Err(_) => -1,
+    }
+}
+
 static RT_PROCS: std::sync::Mutex<Vec<Option<std::process::Child>>> =
     std::sync::Mutex::new(Vec::new());
 

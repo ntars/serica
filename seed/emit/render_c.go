@@ -16,6 +16,8 @@ const c运行时代码 = `#include <stdio.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
 #include <netdb.h>
 #include <pthread.h>
 
@@ -696,6 +698,68 @@ void rt_close_conn(long h) {
     int fd = rt_socks[h - 1];
     if (fd > 0) close(fd);
     rt_socks[h - 1] = 0;
+}
+
+/* 网络原语（一.5 #3）：解析域名/请求HTTP/读取HTTP头/读取HTTP状态 */
+SText *rt_resolve(SText *host) {
+    if (!host || !host->p) return rt_text_lit("");
+    struct addrinfo hints, *res = NULL;
+    memset(&hints, 0, sizeof hints);
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(host->p, "80", &hints, &res) != 0 || !res) return rt_text_lit("");
+    char buf[64];
+    struct in_addr *ipv4 = (struct in_addr *)res->ai_addr;
+    if (res->ai_family == AF_INET) {
+        inet_ntop(AF_INET, ipv4, buf, sizeof buf);
+        freeaddrinfo(res);
+        return rt_text_lit(buf);
+    }
+    freeaddrinfo(res);
+    return rt_text_lit("");
+}
+
+SText *rt_http_get(SText *url) {
+    if (!url || !url->p) return rt_text_lit("");
+    /* 最小实现：用系统 curl（若可用）；否则返回空 */
+    char cmd[512];
+    snprintf(cmd, sizeof cmd, "curl -s %s 2>/dev/null", url->p);
+    FILE *p = popen(cmd, "r");
+    if (!p) return rt_text_lit("");
+    char buf[8192];
+    size_t n = fread(buf, 1, sizeof buf - 1, p);
+    pclose(p);
+    buf[n] = 0;
+    return rt_text_lit(buf);
+}
+
+SText *rt_http_header(SText *url, SText *name) {
+    if (!url || !url->p || !name || !name->p) return rt_text_lit("");
+    char cmd[512];
+    snprintf(cmd, sizeof cmd, "curl -sI %s 2>/dev/null | grep -i %s: | head -1 | sed 's/.*: //I'", url->p, name->p);
+    FILE *p = popen(cmd, "r");
+    if (!p) return rt_text_lit("");
+    char buf[256];
+    size_t n = fread(buf, 1, sizeof buf - 1, p);
+    pclose(p);
+    buf[n] = 0;
+    while (n > 0 && (buf[n-1] == '\n' || buf[n-1] == '\r')) buf[--n] = 0;
+    return rt_text_lit(buf);
+}
+
+long rt_http_status(SText *url) {
+    if (!url || !url->p) return -1;
+    char cmd[512];
+    snprintf(cmd, sizeof cmd, "curl -so /dev/null -w '%%{http_code}' %s 2>/dev/null", url->p);
+    FILE *p = popen(cmd, "r");
+    if (!p) return -1;
+    char buf[16];
+    size_t n = fread(buf, 1, sizeof buf - 1, p);
+    int rc = pclose(p);
+    if (rc != 0) return -1;
+    buf[n] = 0;
+    if (n == 0 || buf[0] < '0' || buf[0] > '9') return -1;
+    return (long)atoi(buf);
 }
 
 void rt_write_err(SText *t) {

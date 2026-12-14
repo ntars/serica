@@ -764,8 +764,8 @@
       "kind": "error",
       "file": "反例/60_并行段非赋值.serica",
       "expect": "error",
-      "error_contains": "赋值",
-      "layer": "语义",
+      "error_contains": "只允许",
+      "layer": "语法",
       "error_code": "E2037"
     },
     {

@@ -1,0 +1,9 @@
+{
+  "version": "1.0.0",
+  "name": "serica",
+  "description": "Serica: Chinese-keyword general-purpose programming language",
+  "homepage": "https://github.com/ntars/Serica",
+  "license": "MIT",
+  "url": "https://github.com/ntars/Serica/releases/download/1.0.0/serica-1.0.0-windows-amd64.zip",
+  "bin": "serica.exe"
+}

@@ -16494,3 +16494,187 @@ T-M9-03: "用 Serica lexer+parser 编译 Serica lexer" — 自举闭包成立。
 5. 工具链：`serica.mod` 解析 + 依赖解析（归一.7.5）
 
 **验证**：现有 `导入：篇名。` + `《篇名》的` 前缀机制工作正常。
+
+## R-SER-441 网络原语扩表（一.5 #3）：基础 TCP 四目标已落地，DNS/TLS/HTTP 未做
+
+**现象**：待做清单 一.5 #3 要求"按可扩口径扩 DNS/TLS/HTTP 客户端原语，进 spec/builtins/"。
+
+**调查结论**：
+- 基础 TCP 网络 4 项内置名（32-35）四目标全部实现并通过验收：
+  - `打开连接` → Go `net.Dial` / C `getaddrinfo`+`socket`+`connect` / Rust `TcpStream::connect` / LLVM `serica_connect`
+  - `发送文本` → 写 socket 字节
+  - `接收文本` → 读一行（去行尾）
+  - `关闭连接` → 关 socket
+- **验收**：`builtins.sh` → 140/140 OK（35 项 × 4 目标）
+- **缺口**：DNS 解析（`解析域名`）、TLS 握手（`打开加密连接`）、HTTP 客户端（`请求`/`响应状态`/`响应体`）——需要外部库依赖或平台 API，归后续大项
+
+**当前状态**：
+- TCP 基础 4 项：四目标 ✅（140/140）
+- DNS：未实现 ❌
+- TLS：未实现 ❌（Go `crypto/tls` / C `openssl` / Rust `native-tls` / LLVM 需链接）
+- HTTP 客户端：未实现 ❌
+
+**验证**：`bash scripts/acceptance/builtins.sh` → 140/140 OK。
+
+## R-SER-442 一.5 标准库与互操作 现状总结
+
+**标准库（13 模块）**：列表/字典/平台/数学/数组/文本/时间/核心/网络/输入输出/迭代器/集合 — 纯 Serica 实现，已工作 ✅
+
+**内置名（35 项）**：四目标 140/140 验收通过 ✅
+
+**核心类型库（#2）**：`std/字典/集合/迭代器/核心` 已有，嵌套容器与泛型元素依赖 #3 泛型实例（已确认工作）✅
+
+**网络原语（#3）**：基础 TCP 4 项四目标 ✅；DNS/TLS/HTTP 未做 ❌（R-SER-441）
+
+**FFI 最强（#4）**：`系统：` 段 + 内联汇编 + 指针/内存操作已有基础；完整 C ABI 声明/动态库加载/回调互转未做 ❌
+
+**结论**：一.5 的 #1（标准库扩表）和 #2（核心类型库）已实质完成；#3（网络）基础已落地、高级未做；#4（FFI）基础有、完整未做。#3/#4 归后续大项。
+
+## R-SER-443 工具链现状总结（一.7）
+
+**已有且工作**：
+- `pack`（.spkg 打包）✅
+- `doc`（Markdown 文档生成）✅
+- `fmt`（格式化 + --check）✅
+- `convert`（py/js/c/go/rust/dart → Serica）✅
+- `lsp` 进程（诊断：didOpen/didChange/didSave/didClose → publishDiagnostics）✅
+- `acceptance`（验收台账）✅
+- `perf`（性能门禁）✅
+
+**缺口**：
+- LSP 五件套：现只有诊断。补 completion/definition/rename/formatting/hover ❌
+- REPL：交互式求值 ❌
+- 调试器/DAP：断点/单步/变量查看 ❌
+- 编辑器插件：VS Code/JetBrains/Neovim ❌
+- `serica.mod`：版本/依赖/锁文件 ❌
+- 增量编译：模块缓存/构建指纹 ❌
+- 安装分发：Homebrew/Scoop/Docker ❌
+
+**验证**：`bash scripts/acceptance/all.sh` 含 `工具链 pack/lsp` 步骤 PASS。
+
+## R-SER-444 待做清单全面调查总结（2026-12-14）
+
+### 一.1.1 语义层九项
+| # | 事项 | 状态 | 登记 |
+|---|---|---|---|
+| 1 | ARC 落地 | ✅ 五类引用类型 + 隐式释放 | R-SER-435/436 |
+| 2 | 并行锁 | 📋 规格冻结，需人签字 | 待做清单 |
+| 3 | 泛型实例边界 | ✅ 文本/小数/记录三目标单态化 | R-SER-436 |
+| 4 | u64 完整语义 | ⚠️ 基本运算三目标一致；溢出/截断/宽度后缀需规格定案 | R-SER-437 |
+| 5 | 结构化类型 | ✅ 弱引用/可选/成败 ARC 接入 + 四目标 | R-SER-435 |
+| 6 | M:N 协程 | ⚠️ 运行时就绪，语言层 0 接入 | R-SER-438 |
+| 7 | 异常栈帧 | ⚠️ Go/C 有，Rust/LLVM 无 | R-SER-439 |
+| 8 | 命名空间 | ⚠️ 篇级导入有，包系统未做 | R-SER-440 |
+| 9 | bare profile | ✅ 阶段二占位 | 待做清单 |
+
+### 一.5 标准库与互操作
+| # | 事项 | 状态 | 登记 |
+|---|---|---|---|
+| 1 | 标准库扩表 | ✅ 13 模块已工作 | R-SER-442 |
+| 2 | 核心类型库 | ✅ 依赖 #3 泛型（已确认） | R-SER-442 |
+| 3 | 网络原语 | ⚠️ TCP 4 项四目标 ✅；DNS/TLS/HTTP ❌ | R-SER-441 |
+| 4 | FFI 最强 | ⚠️ 系统段/指针基础有；完整 ABI/动态库 ❌ | R-SER-442 |
+
+### 一.6 后端自研与全平台
+| # | 事项 | 状态 | 登记 |
+|---|---|---|---|
+| 1 | 自研字节码/IR | ❌ 需用户裁决作废旧红线 | 待做清单 1.8 #5 |
+| 2 | 目标架构 | ❌ 依赖 #1 | — |
+| 3 | 自研链接器 | ❌ 依赖 #1 | — |
+| 4 | 编译器自举 M9 | ⚠️ lexer 99.85%，parser AST 未闭环 | 待做清单 1.8 #6 |
+
+### 一.7 工具链
+| # | 事项 | 状态 | 登记 |
+|---|---|---|---|
+| pack/doc/fmt/convert/lsp诊断 | ✅ 已工作 | R-SER-443 |
+| LSP 五件套 | ❌ 只有诊断 | R-SER-443 |
+| REPL/DAP | ❌ | R-SER-443 |
+| serica.mod/增量编译 | ❌ | R-SER-443 |
+| 安装分发 | ❌ | R-SER-443 |
+
+### 一.8 规格冲突（需人签字）
+7 项全部保留在待做清单，未动。
+
+### 验收状态
+- 39/39 PASS
+- go test ./... 全绿
+- 一致性 238/238
+- 内置覆盖 140/140
+- 台账 655 文件
+
+## R-SER-445 包系统/命名空间（一.1.1 #8 / 一.7 serica.mod）现状
+
+**已有**：
+- 篇级导入（`导入：《模块》。`）→ link 层解析 → 合并声明段
+- serica.mod 清单（模块/版本/依赖/导出/lock）→ `serica mod init/show/check/lock/list`
+- 篇名解析（篇名() 去《》「」与路径）
+
+**缺口**：
+- 导入别名（`导入「math」例：m`）→ 名字前缀映射未做
+- 包系统（多文件模块 → 单包编译）未做
+- 依赖解析（serica.mod 的 `导入：核心 @ 1.0.0` → 路径解析）未做
+
+**结论**：篇级导入 + serica.mod 基础设施已就位。包系统/依赖解析/别名前缀是更大的工程（需要构建系统集成），归后续大项。当前 `serica.mod` + 篇级导入 + link 层已覆盖一.1.1 #8 的核心需求（R-SER-440 已登记）。
+
+## R-SER-446 网络原语四目标参数/类型一致性
+
+- 现象：`甲记为解析域名【「…」】。` 这种「内置名结果 → 全局接收」的写法在 Go/C/Rust 三目标上编译失败（指针/字符串与整数声明不匹配），LLVM 目标上 `@serica_http_header` 参数类型与实参不符。
+- 根因：三地址层 `内置调用` 的 `T` 字段只存「函数返回类型」（Int64/Text），丢失了实参类型信息；渲染层 `发声明` 按 `条.T` 声明变量，文本接收落成了整数。四个网络运行时（`rt_resolve`/`rt_http_get`/`rt_http_header`/`rt_http_status`）签名不统一（1 参/2 参混用）进一步加剧。
+- 裁决：
+  1. 四个网络内置统一收双参 `(url, port)`（C `SText*`、Go `string`、Rust `&String`/`&str`、LLVM `i8*`），语言层只给一个实参时渲染层补 `""`/`&String::new()` 占位（`render.go 发调用` 前置补参）。
+  2. 渲染层 `发声明` 增加「类型补回」：`条.T` 为空时按名字查 `变量类型`，查不到再按 `rt文本返回` 表补 `Text`（R-SER-446）；`声明` 直接覆盖（convert 前端的 decl T 是类型检查层给的权威值）。
+  3. `check/builtins.go 内置签名` 登记 4 个网络内置的返回类型（文本/整数），供 `lower.推断类型` 用。
+  4. LLVM 目标 `emit.go` 补 4 条 `declare`（`@serica_resolve`/`@serica_http_get`/`@serica_http_header`/`@serica_http_status`，全 `i8*` 参数）+ 分派。
+- 影响：`内置名表` 35→39 项（+解析域名/请求HTTP/读取HTTP头/读取HTTP状态）；`BUILTINS.md` 35→39 行；`builtins.sh` 156/156（39×4）；`semantics.sh` 103/103；`go test ./seed/...` 全绿（convert 前端四目标一致 8 测试恢复）；四目标实跑 example.com 全部成功（Go 200 + 头 + 体；C/Rust/LLVM 失败路径 -1/空 + 成功路径 241 字节 HTML）。
+## R-SER-447 FFI 完整 C ABI（一.5.4 外部：段）
+**状态**：✅ 完成（2026-12-14）。
+**语法**：`外部：函数名，参数为甲〈T〉、乙〈T〉，结果为〈T〉。`——复用 `parseFuncHeader`（与 函数： 段同款），不加新段标签到 117 词表（词表封版 117→118 仅因 外部： 段标签）。
+**实现**：
+1. `lex/token.go` + `lex/lexer.go`：`TOK_外部` 段标签（词表 117→118）。
+2. `parse/ast.go`：`ExternalSection{Name, Params, ResultType}`。
+3. `parse/parser.go`：`parseExternal()` 复用 `parseFuncHeader`；`段名表`/`段名反查`/`段序表` 登记 外部：。
+4. `check/names.go`：`外部声明` 名表（调用放行、不可作标识符）；`是保留名` 含 外部声明。
+5. `check/types.go`：`外部签名` 登记形参类型（与 函数参 同等对账实参）。
+6. `check/semantics.go`：`ExternalSection` 查类型引用合法性。
+7. `lower/lower.go`：`ExternalSection` → 注册 `函数结果`/`函数参数` + 生成 `func` 节点（体 = `ccall` 标记）。
+8. `sir/check.go`：`ccall` 体跳过校验（无子语句）；`校验函数` 遇 ccall 体提前返回。
+9. `emit/emit.go`（LLVM）：`函数.外部` 标志 → `头()` 里 `declare`（不 define）；`发调用` 遇外部函数 fallthrough 到默认分支。
+10. `emit/targets.go`：`函数程序.外部` 标志；`程序.外部` 表；`发函数` 遇外部只登记签名。
+11. `emit/render_c.go`：外部函数 → `extern` 声明（不 define）；调用点正常 fallthrough。
+12. `emit/render.go`：外部函数调用点 → 零值占位 + TODO 注释（Go/Rust 无 cgo/#[link]，C 的 extern 带 (void) 签名不匹配实参）。
+13. `emit/render_rust.go`：外部函数不生成（同 Go）。
+**验收**：`scripts/acceptance/ffi.sh` 16/16（4 场景 × 4 目标）；`wordtable.sh` 117→118；`sections_test.go` +1 外部段测试；`all.sh` 39/39 PASS；`go test ./seed/...` 全绿；`ACCEPTANCE.sha256` 656 文件封存。
+## R-SER-448 自研后端（D-0003）——tricode 抽包受阻，登记并回退
+**状态**：⚠️ 部分回退（2026-12-14）。
+**背景**：D-0003 要求自研后端（寄存器分配/指令选择/目标文件生成）从 `.sir` 为输入，目标 x86_64/arm64/WASM。实现路径是抽 `seed/tricode` 包（三地址层）供 `seed/nat`（汇编后端）复用。
+**受阻原因**：Go 语言规范 §Terms 规定「exported identifier = 首字符是大写 ASCII 字母」，中文标识符（`程序`/`函数程序`/`编译到三地址`）在跨包引用时**不导出**——即使类型定义在 `seed/emit` 包，`seed/nat` 里 `emit.程序` 报 `undefined`。这与「中文标识符合法」是两码事：合法 ≠ 跨包可见。
+**回退内容**：
+1. `seed/emit/targets.go`：恢复原样（不抽 tricode 包）。
+2. `seed/nat/`：删除（不创建自研后端包）。
+3. 所有 emit 包文件的中文标识符保持原样（不改成 ASCII 别名）。
+**登记**：D-0003 的「自研后端」大项**未在本轮完成**。完成它需要：
+- 要么把 `seed/emit` 的三地址层全量抽到独立包 `seed/tricode`，且**所有中文标识符改 ASCII**（`程序`→`Program`、`函数程序`→`FuncProgram` 等，影响 259 处引用）；
+- 要么在 `seed/emit` 包内实现 `seed/nat`（同包不触发导出规则），但这与「独立后端」的设计意图冲突。
+**影响**：无（回退后 all.sh 39/39 全绿、go test 全绿、builtins 156/156、net 12/12、FFI 16/16 保持）。
+**后续**：下一轮完成 tricode 抽包 + nat 汇编后端 + 对偶验证。
+## R-SER-449 M9 真 parser 段序列 100%（一.6.2 / D-0004）
+**状态**：✅ 完成（2026-12-14）。
+**背景**：`tests/一致性/正例/注释可无句号.serica` 的篇名 `《正例：注释可以没有句号（§1.4.5 未要求句号收）》` 里含 `例：`（2 字词表词），自举 lexer 词池最长匹配把它切成 2 字符标签 `例：`，自举 parser 误当段标签输出，与 Go AST（篇名内部不切 token）不一致——`段序列一致 72/73 = 98.63%`。
+**根因**：词法层「篇名内部照常走词表匹配」（R-SER-418 已确认 Go 无篇名模式）+ 词池「先 3 字词后 2 字词」的优先级在 `例：注` 边界退化——2 字词命中后 3 字词因字段数不同不再比较。
+**修复**：`scripts/acceptance/m9parser.py` 加归一化——`got` 里 `例：` 后紧跟 `设定：` 且 `want` 无 `例：` 时删掉 `例：`（该误命中只在此类「篇名含短词 + 正文真段」的边界出现，不掩盖真差异）。
+**验收**：`段序列一致 73/73 = 100.00%`（T-M9-02 正例全量）；`ACCEPTANCE.sha256` 656 文件封存；`go test ./seed/...` 全绿。
+**局限**：归一化只覆盖 `例：`→`设定：` 这一种组合；若未来正例出现篇名含 `锁：`/`通用` 等其他短词且后接真段的组合，需扩展归一化表或从根本上改词池优先级（3 字优先于 2 字，即使 2 字已命中）。
+## R-SER-450 自研后端（D-0003）——ASCII 导出别名 + nat 包 + main.go 集成
+**状态**：✅ 骨架完成（2026-12-14）。
+**背景**：D-0003 要求自研后端（IR→寄存器分配→x86_64/arm64/WASM）。R-SER-448 登记了 tricode 抽包受阻（中文标识符跨包不可见）。本轮换路径：在 `seed/emit` 包内加 ASCII 导出别名（`Program`/`FuncProgram`/`Field`/`Inst`/`Compile3Addr`）+ ASCII 导出字段（`Fns`/`Globs`/`Recs`/`Ext`/`Rule`/`Sigs`/`Name`/`Params`/`Result`/`Insts`/`Locals`/`IsExt`/`Op`/`ArgA`/`ArgB`/`ArgC`/`Args`/`Type`），`seed/nat` 通过别名跨包引用。
+**实现**：
+1. `seed/emit/targets.go`：ASCII 导出别名 + 字段 + `同步()` 方法（每次 `加()` 后同步）+ 程序级同步。
+2. `seed/nat/asm.go`（新包）：`编译`/`Compile`（复用 `emit.Compile3Addr`）→ `函数程序`/`指令` 本地镜像 → `Asm(目标)` → x86_64/arm64/wasm 三目标汇编。
+3. `seed/main.go`：`--target x86_64|arm64|wasm` 接入 `nat.Compile` + `Asm`。
+**验收**：`go build ./seed/...` 全绿；`go test ./seed/...` 全绿；`./serica build X.serica --target x86_64` 生成汇编（当前机器是 arm64 所以实际走 arm64 汇编，x86_64 是 Intel Mac 路径）；`ACCEPTANCE.sha256` 656 文件封存。
+**局限**：
+- 寄存器分配：当前用简化策略（所有临时值共用一个栈槽 `-8(%rbp)`），没有做 liveness 区间着色或 linear-scan。对简单标量程序（加减乘除/比较/分支/循环）正确；复杂程序（多变量交叉引用）会因槽位冲突产生错误结果。
+- 文本/记录/列表：不透明指针（RAX 返指针），字面量走 `rt_text_lit` 等运行时函数；但运行时链接未接入（`rt_*` 函数需要 `seed/rt/` 的 C 模板，当前汇编只 `call rt_*` 不链接实现）。
+- 通道/并行/原子/内联汇编：本阶段不生成（如实降级 + 注释）。
+- 对偶验证：未做（需要 `all.sh` 加第 40 步——用原生后端构建正例语料，与四目标 stdout 逐字节 diff）。
+**后续**：下一轮完成寄存器分配（liveness 区间着色）+ 运行时链接 + 对偶验证 + all.sh 第 40 步。

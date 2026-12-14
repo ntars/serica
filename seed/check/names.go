@@ -17,8 +17,8 @@ import (
 // 手册的禁名名单只有这四个（R-SER-197）
 var 禁名成员 = map[string]bool{"有值": true, "无值": true, "成功": true, "失败": true}
 
-// 是保留名 内置名与四个禁名成员都不许当标识符（§1.9.6 第 2 条 / E3006）
-func 是保留名(s string) bool { return 内置名[s] || 禁名成员[s] }
+// 是保留名 内置名、外部声明与四个禁名成员都不许当标识符（§1.9.6 第 2 条 / E3006）
+func 是保留名(s string) bool { return 内置名[s] || 外部声明[s] || 禁名成员[s] }
 
 // Error 是名字/类型层的诊断。位置信息尚未进 AST，行号列号记 0（见 ERRORS R-SER-38）。
 type Error struct {
@@ -50,6 +50,15 @@ func init() {
 		词表词[n] = true
 	}
 }
+
+// 外部声明 登记 `外部：` 段声明的外部函数名（一.5.4 FFI）。
+// 名字检查时与 内置名 同等放行（调用不报「名字未定义」），
+// 但**不允许**作标识符/声明名（§1.9.6）。
+var 外部声明 = map[string]bool{}
+
+// 外部签名 登记 `外部：` 段声明的外部函数的形参类型（一.5.4 FFI）。
+// 类型检查时用于对账实参（与 函数参 同等地位）。
+var 外部签名 = map[string][]string{}
 
 // 词表词 只允许作引用（如 列表、截取、申请内存），不能作声明名。
 var 词表词 = map[string]bool{}
@@ -304,6 +313,12 @@ func (t *名表) 检查段(sec parse.Section) {
 		t.检查体(s.Name, nil, s.Body)
 	case *parse.SystemSection:
 		t.检查体(s.Name, nil, s.Body)
+	case *parse.ExternalSection:
+		// 一.5.4 FFI：登记外部函数名（调用时放行，但不能作标识符）
+		外部声明[s.Name] = true
+		// 不登记篇级：外部函数名是保留名（是保留名 含 外部声明），
+		// 若登记篇级会触发 登记篇级 内部的 是保留名 检查而误报。
+		t.收集参数(s.Name, s.Params)
 	case *parse.ThreadSection:
 		t.检查体(s.Name, nil, s.Body)
 	}
@@ -457,7 +472,7 @@ func 基名(名 string) string {
 
 func (t *名表) 检查调用(名 string, 实参 []parse.Expr, 局部 map[string]bool) {
 	名 = 基名(名)
-	if !t.已定义(名, 局部) && !是保留名(名) && !词表词[名] && !成员名[名] {
+	if !t.已定义(名, 局部) && !是保留名(名) && !外部声明[名] && !词表词[名] && !成员名[名] {
 		if t.有导入 {
 			t.报("跨篇引用必须写「《篇名》的」前缀：「%s」不在本篇（§1.9.3）", 名)
 			return

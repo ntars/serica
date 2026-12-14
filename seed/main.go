@@ -18,6 +18,7 @@ import (
 	"serica/seed/lex"
 	"serica/seed/link"
 	"serica/seed/lower"
+	"serica/seed/nat"
 	"serica/seed/lsp"
 	"serica/seed/packer"
 	"serica/seed/parse"
@@ -826,9 +827,9 @@ func cmdBuild(args []string) {
 		os.Exit(2)
 	}
 	switch 目标 {
-	case "llvm-ir", "go", "c", "rust":
+	case "llvm-ir", "go", "c", "rust", "x86_64", "arm64", "wasm":
 	default:
-		fmt.Printf("目标 %s 未实现（本版支持 llvm-ir|go|c|rust）\n", 目标)
+		fmt.Printf("目标 %s 未实现（本版支持 llvm-ir|go|c|rust|x86_64|arm64|wasm）\n", 目标)
 		os.Exit(2)
 	}
 	文, 好 := 解析一篇(文件)
@@ -1498,6 +1499,10 @@ func main() {
 		os.Exit(cmdSymbols(args))
 	case "acceptance":
 		os.Exit(cmdAcceptance(args))
+	case "repl":
+		cmdREPL(args)
+	case "mod":
+		cmdMod(args)
 	default:
 		fmt.Fprintf(os.Stderr, "未知命令：%s\n", command)
 		printUsage()
@@ -1579,6 +1584,12 @@ func 目标源码(模块 *sir.Node, 目标 string) (string, error) {
 		return emit.EmitC(模块)
 	case "rust":
 		return emit.EmitRust(模块)
+	case "x86_64", "arm64", "wasm":
+		p, err := nat.Compile(模块)
+		if err != nil {
+			return "", err
+		}
+		return p.Asm(目标)
 	}
-	return "", fmt.Errorf("未知目标「%s」：llvm-ir / go / c / rust", 目标)
+	return "", fmt.Errorf("未知目标「%s」：llvm-ir / go / c / rust / x86_64 / arm64 / wasm", 目标)
 }

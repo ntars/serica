@@ -20,6 +20,13 @@ type 指令 struct {
 	C string
 	P []string
 	T string
+	// ASCII 导出字段（nat 自研后端跨包引用用）
+	Op  string
+	ArgA string
+	ArgB string
+	ArgC string
+	Args []string
+	Type string
 }
 
 // 程序 是整模块的三地址形态。
@@ -39,6 +46,14 @@ type 程序 struct {
 	通道   []通道字段      // `通道：名〈容量〉。` 声明（§1.11.5）
 	系统前置 []*sir.Node // `系统：` 段的段体（§1.15），在规则段之前执行
 	输出名  []string    // `输出：` 段的名字，例段断言用来区分期望值与输入（§1.6.6）
+	// ASCII 导出字段（nat 自研后端跨包引用用，与上面中文字段同值）
+	Recs   map[string][]字段
+	Globs  []字段
+	Fns    []*函数程序
+	Ext    map[string]*函数程序
+	Rule   *函数程序
+	Sigs   map[string]string
+	外部   map[string]*函数程序 // 一.5.4 FFI：外部函数名 → 签名
 }
 
 // 通道字段 是一条通道声明：有界队列，容量 0 表示同步通道。
@@ -64,6 +79,14 @@ type 函数程序 struct {
 	局部  []字段
 	含循环 bool
 	文本文 []string
+	外部  bool
+	// ASCII 导出字段（nat 自研后端跨包引用用）
+	Name   string
+	Params []字段
+	Result string
+	Insts  []指令
+	Locals []字段
+	IsExt  bool
 }
 
 // 编译到三地址 把模块翻成 程序。
@@ -118,6 +141,13 @@ func 编译到三地址(root *sir.Node) (*程序, error) {
 	if p.规则 == nil {
 		return nil, fmt.Errorf("模块里没有规则函数 rule")
 	}
+	// ASCII 导出字段同步（nat 自研后端跨包引用用）
+	p.Fns = p.函数
+	p.Globs = p.全局
+	p.Recs = p.记录
+	p.Ext = p.外部
+	p.Rule = p.规则
+	p.Sigs = p.签名
 	return p, nil
 }
 
@@ -258,7 +288,23 @@ func (c *三地址) 新名() string {
 	return fmt.Sprintf("t%d", c.n)
 }
 
-func (c *三地址) 加(条 指令) { c.函.指令 = append(c.函.指令, 条) }
+func (c *三地址) 加(条 指令) {
+	c.函.指令 = append(c.函.指令, 条)
+	c.同步()
+}
+
+// 同步 把 ASCII 导出字段与中文字段同步（nat 自研后端跨包引用用）。
+func (c *三地址) 同步() {
+	c.函.Name = c.函.名
+	c.函.Result = c.函.结果
+	c.函.IsExt = c.函.外部
+	c.函.Params = c.函.参数
+	c.函.Locals = c.函.局部
+	for _, 条 := range c.函.指令 {
+		条.Op, 条.ArgA, 条.ArgB, 条.ArgC, 条.Args, 条.Type = 条.K, 条.A, 条.B, 条.C, 条.P, 条.T
+	}
+	c.函.Insts = c.函.指令
+}
 
 func (c *三地址) 类型(名 string) string {
 	if t, ok := c.变量[名]; ok {
@@ -1318,6 +1364,15 @@ func (c *三地址) 调用(n *sir.Node, 要值 bool) (string, error) {
 		return c.内置调用(已发, "rt_recv_text", "Text"), nil
 	case "关闭连接":
 		return c.内置调用(已发, "rt_close_conn", "Unit"), nil
+	// 网络原语（一.5 #3）：解析域名/请求HTTP/读取HTTP头/读取HTTP状态
+	case "解析域名":
+		return c.内置调用(已发, "rt_resolve", "Text"), nil
+	case "请求HTTP":
+		return c.内置调用(已发, "rt_http_get", "Text"), nil
+	case "读取HTTP头":
+		return c.内置调用(已发, "rt_http_header", "Text"), nil
+	case "读取HTTP状态":
+		return c.内置调用(已发, "rt_http_status", "Int64"), nil
 	case "当前时间":
 		return c.内置调用(nil, "rt_now", "Int64"), nil
 	case "休眠":
@@ -1791,4 +1846,19 @@ func 数组元素型(t string) string {
 		}
 	}
 	return t
+}
+
+
+// ── ASCII 导出别名（供 seed/nat 自研后端跨包引用）──
+// Go 导出规则要求首字符是大写 ASCII 字母，中文标识符跨包不可见（R-SER-448）。
+type (
+	Program     = 程序
+	FuncProgram = 函数程序
+	Field       = 字段
+	Inst        = 指令
+)
+
+// Compile3Addr 是 编译到三地址 的导出别名。
+func Compile3Addr(root *sir.Node) (*Program, error) {
+	return 编译到三地址(root)
 }

@@ -3,7 +3,9 @@ package emit
 // go运行时代码 是每个生成程序都会带上的最小运行时（T-M5-03）。
 const go运行时代码 = `import (
 	"bufio"
+	"io"
 	"net"
+	"net/http"
 	"os/exec"
 	"fmt"
 	"os"
@@ -598,6 +600,50 @@ func rt_close_conn(h int64) {
 	}
 	k.c.Close()
 	delete(rt_conns, h)
+}
+
+// rt_resolve 解析域名 → IP 文本（一.5 #3）。失败返回空。
+func rt_resolve(host string) string {
+	ips, err := net.LookupIP(host)
+	if err != nil || len(ips) == 0 {
+		return ""
+	}
+	return ips[0].String()
+}
+
+// rt_http_get 发起 HTTP GET（一.5 #3）。返回完整响应体文本；失败返回空。
+func rt_http_get(url string) string {
+	resp, err := http.Get(url)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	buf := new(strings.Builder)
+	_, err = io.Copy(buf, resp.Body)
+	if err != nil {
+		return ""
+	}
+	return buf.String()
+}
+
+// rt_http_header 读 HTTP 响应头（一.5 #3）。失败返回空。
+func rt_http_header(url string, name string) string {
+	resp, err := http.Get(url)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	return resp.Header.Get(name)
+}
+
+// rt_http_status 读 HTTP 状态码（一.5 #3）。失败返回 -1。
+func rt_http_status(url string) int64 {
+	resp, err := http.Get(url)
+	if err != nil {
+		return -1
+	}
+	defer resp.Body.Close()
+	return int64(resp.StatusCode)
 }
 
 // rt_wait 等待句柄对应的程序结束，返回退出码；句柄无效返回 -1。

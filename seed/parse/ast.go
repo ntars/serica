@@ -183,6 +183,15 @@ type ThreadSection struct {
 
 func (s *ThreadSection) SectionKind() string { return "线程" }
 
+// 协程段（一.1.1 #6，2026-12-14 接入）
+type CoroutineSection struct {
+	Span
+	Name string // 协程：<名字>
+	Body []Statement
+}
+
+func (s *CoroutineSection) SectionKind() string { return "协程" }
+
 // 通道段
 type ChannelSection struct {
 	Span
@@ -322,6 +331,17 @@ type SystemSection struct {
 }
 
 func (s *SystemSection) SectionKind() string { return "系统" }
+
+// 外部段（一.5.4 FFI）：声明外部 C 函数
+// 语法：外部：函数名(参数列表)，结果为类型。
+type ExternalSection struct {
+	Span
+	Name       string      // 外部函数名
+	Params     []FuncParam // 形参（名+类型）
+	ResultType string      // 结果类型
+}
+
+func (s *ExternalSection) SectionKind() string { return "外部" }
 
 // 汇编段
 type AssemblySection struct {
@@ -667,6 +687,13 @@ type AtomicExpr struct {
 func (*AtomicExpr) ExprKind() string { return "原子" }
 
 func (a *AtomicStmt) StmtKind() string { return "原子操作" }
+
+// 让出语句（一.1.1 #6，2026-12-14 接入）：协程段内挂起当前协程。
+type YieldStmt struct {
+	Span
+}
+
+func (y *YieldStmt) StmtKind() string { return "让出" }
 
 // 发送/接收语句
 type ChannelStmt struct {

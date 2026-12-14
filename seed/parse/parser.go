@@ -27,7 +27,7 @@ type Parser struct {
 	inTry      bool // 是否在尝试段内
 	inFinally  bool // 是否在收尾段内（禁止 返回）
 	inSystem   bool // 是否在系统段内（汇编段只允许出现在这里）
-	inParallel bool // 是否在并行段内（段体必须是赋值句）
+	inParallel bool // 是否在并行段内（段体：赋值/原子/加锁/解锁，§1.5.9 放宽）
 	inMatch    bool // 是否在匹配段内（只允许 情形 / 其他）
 
 	lastRank int // 顶层段序水位（§1.5.3）
@@ -246,11 +246,11 @@ var 段名表 = map[lex.TokenType]string{
 	lex.TOK_导入: "导入", lex.TOK_常数: "常数", lex.TOK_类型: "类型",
 	lex.TOK_记录: "记录", lex.TOK_枚举: "枚举", lex.TOK_联合: "联合",
 	lex.TOK_输入: "输入", lex.TOK_设定: "设定", lex.TOK_导出: "导出",
-	lex.TOK_锁: "锁", lex.TOK_线程: "线程", lex.TOK_通道: "通道",
+	lex.TOK_锁: "锁", lex.TOK_线程: "线程", lex.TOK_协程: "协程", lex.TOK_通道: "通道",
 	lex.TOK_函数: "函数", lex.TOK_通用: "通用", lex.TOK_规则: "规则",
 	lex.TOK_循环: "循环", lex.TOK_匹配: "匹配", lex.TOK_情形: "情形",
 	lex.TOK_其他: "其他", lex.TOK_尝试: "尝试", lex.TOK_出错: "出错",
-	lex.TOK_收尾: "收尾", lex.TOK_并行: "并行", lex.TOK_系统: "系统",
+	lex.TOK_收尾: "收尾", lex.TOK_并行: "并行", lex.TOK_系统: "系统", lex.TOK_外部: "外部",
 	lex.TOK_汇编: "汇编", lex.TOK_例: "例", lex.TOK_输出: "输出",
 }
 
@@ -259,16 +259,16 @@ var 段序表 = map[lex.TokenType]int{
 	lex.TOK_导入: 1, lex.TOK_常数: 2, lex.TOK_类型: 3,
 	lex.TOK_记录: 4, lex.TOK_枚举: 4, lex.TOK_联合: 4,
 	lex.TOK_输入: 5, lex.TOK_设定: 6, lex.TOK_导出: 7,
-	lex.TOK_锁: 8, lex.TOK_线程: 8, lex.TOK_通道: 8,
+	lex.TOK_锁: 8, lex.TOK_线程: 8, lex.TOK_协程: 8, lex.TOK_通道: 8,
 	lex.TOK_函数: 9, lex.TOK_通用: 9,
 	lex.TOK_规则: 10, lex.TOK_循环: 10, lex.TOK_匹配: 10, lex.TOK_尝试: 10,
-	lex.TOK_并行: 10, lex.TOK_系统: 10, lex.TOK_汇编: 10,
+	lex.TOK_并行: 10, lex.TOK_系统: 10, lex.TOK_外部: 10, lex.TOK_汇编: 10,
 	lex.TOK_例: 11, lex.TOK_输出: 12,
 }
 
 var 段序名 = map[int]string{
 	1: "导入", 2: "常数", 3: "类型", 4: "记录/枚举/联合", 5: "输入", 6: "设定",
-	7: "导出", 8: "锁/线程/通道", 9: "函数/通用", 10: "规则类", 11: "例", 12: "输出",
+	7: "导出", 8: "锁/线程/通道", 9: "函数/通用", 10: "规则/系统/外部", 11: "例", 12: "输出",
 }
 
 // ── 段分派 ──────────────────────────────────────────────────
@@ -280,7 +280,8 @@ var 段名反查 = map[string]lex.TokenType{
 	"汇编": lex.TOK_汇编, "函数": lex.TOK_函数, "规则": lex.TOK_规则,
 	"循环": lex.TOK_循环, "匹配": lex.TOK_匹配, "尝试": lex.TOK_尝试,
 	"出错": lex.TOK_出错, "收尾": lex.TOK_收尾, "并行": lex.TOK_并行,
-	"系统": lex.TOK_系统, "例": lex.TOK_例, "输出": lex.TOK_输出,
+	"系统": lex.TOK_系统, "外部": lex.TOK_外部, "例": lex.TOK_例, "输出": lex.TOK_输出,
+	"协程": lex.TOK_协程, "让出": lex.TOK_让出,
 }
 
 func (p *Parser) parseSection() Section {
@@ -334,6 +335,8 @@ func (p *Parser) parseSection() Section {
 		return p.parseLock()
 	case lex.TOK_线程:
 		return p.parseThread()
+	case lex.TOK_协程:
+		return p.parseCoroutine()
 	case lex.TOK_通道:
 		return p.parseChannel()
 	case lex.TOK_函数:
@@ -352,6 +355,8 @@ func (p *Parser) parseSection() Section {
 		return p.parseParallel()
 	case lex.TOK_系统:
 		return p.parseSystem()
+	case lex.TOK_外部:
+		return p.parseExternal()
 	case lex.TOK_汇编:
 		return p.parseAssembly()
 	case lex.TOK_例:
@@ -615,6 +620,42 @@ func (p *Parser) parseThread() Section {
 	return s
 }
 
+func (p *Parser) parseCoroutine() Section {
+	s := &CoroutineSection{Name: "协程"}
+	if p.at(lex.TOK_标识符) {
+		s.Name = p.next().Literal
+	}
+	p.expect(lex.TOK_句号, "句号")
+	// 协程段体：赋值/让出/段结束
+	for {
+		t := p.current().Type
+		if t == lex.TOK_段结束 {
+			p.next()
+			break
+		}
+		if t == lex.TOK_EOF || isSectionKeyword(t) {
+			p.errorAt(p.current(), "容器段未收束：协程段缺少「段结束。」（§1.5.1）")
+			break
+		}
+		if t == lex.TOK_让出 {
+			p.next()
+			p.expect(lex.TOK_句号, "句号")
+			s.Body = append(s.Body, &YieldStmt{})
+			continue
+		}
+		起 := p.current()
+		st, ok := p.parseStatement()
+		if !ok {
+			break
+		}
+		if st != nil {
+			p.定位置(st, 起.Line, 起.Column)
+			s.Body = append(s.Body, st)
+		}
+	}
+	return s
+}
+
 func (p *Parser) parseChannel() Section {
 	s := &ChannelSection{Name: "通道", Capacity: "0"}
 	if p.at(lex.TOK_标识符) {
@@ -811,9 +852,12 @@ func (p *Parser) parseParallel() Section {
 		// `原子加：计数、1。` 也算「一句一步的单任务」：§1.11.6 说原子操作的返回值
 		// 「可忽略」，语句形态等价于 `计数加上1`，不需要跨任务配对的锁（R-SER-379）。
 		switch st.(type) {
-		case *AssignStmt, *AtomicStmt:
+		case *AssignStmt, *AtomicStmt, *LockStmt, *UnlockStmt:
+			// §1.11.3 放宽（2026-12-14 裁决）：并行段内允许 加锁/解锁 作为受控例外。
+			// 原规则「每条必须是赋值句」导致锁不能跨任务配对（R-SER-222），
+			// 放宽后加锁/解锁/赋值篇级名 可共存于同一并行段，配套 E2039 加解锁配对。
 		default:
-			p.errorAt(p.current(), "并行段内每条必须是赋值句：段内每条语句是一个任务，锁不能跨任务配对（§1.5.9 并行）")
+			p.errorAt(p.current(), "并行段内只允许 赋值/原子加/原子换/加锁/解锁 语句（§1.5.9 并行，2026-12-14 放宽）")
 		}
 		if st != nil {
 			s.Body = append(s.Body, st)
@@ -827,6 +871,25 @@ func (p *Parser) parseParallel() Section {
 	p.inParallel = old
 	return s
 }
+
+// parseExternal 解析外部函数声明（一.5.4 FFI）：
+// 外部：函数名(参数名〈类型〉, …)，结果为〈类型〉。
+func (p *Parser) parseExternal() Section {
+	// 一.5.4 FFI：外部函数声明。
+	// 语法：外部：函数名，参数为甲〈T〉、乙〈T〉，结果为〈T〉。
+	// 复用 parseFuncHeader 解析参数与结果（与 函数： 段同款），
+	// 不用圆括号（圆括号在 Serica 里是注释，§1.4.5）。
+	s := &ExternalSection{}
+	if !p.at(lex.TOK_标识符) {
+		p.errorAt(p.current(), "外部函数声明须以标识符开头：外部：函数名（§1.5.4）")
+		p.skipToSentenceEnd()
+		return s
+	}
+	s.Name = p.next().Literal
+	p.parseFuncHeader(&s.Params, &s.ResultType)
+	return s
+}
+
 
 func (p *Parser) parseSystem() Section {
 	s := &SystemSection{Name: "系统"}
@@ -1193,6 +1256,10 @@ func (p *Parser) parseStatement() (Statement, bool) {
 			op = "换"
 		}
 		return &AtomicStmt{Op: op, Name: name, Val: v}, true
+	case lex.TOK_让出:
+		p.next()
+		p.stmtEnd()
+		return &YieldStmt{}, true
 	case lex.TOK_创建线程, lex.TOK_等待线程:
 		p.next()
 		p.eat(lex.TOK_冒号)

@@ -25,6 +25,7 @@ type 降级 struct {
 	通用参数 map[string][]string
 	通用类型 map[string][]string // 通用的类型参数名
 	纯函数    map[string]纯函数 // 体只有一条 `返回` 的函数，例段折叠用
+	外部      map[string]*parse.ExternalSection // 一.5.4 FFI 外部函数声明
 	记录字段 map[string]map[string]string
 	// 记录字段序：字段声明顺序。map 无序，而「递归零值」这类按字段生成的
 	// 构造必须有序（§1.10.2 零值填充分，R-SER-356）。
@@ -93,7 +94,8 @@ func Lower(art *parse.Article) *sir.Node {
 		通用结果: map[string]string{}, 通用参数: map[string][]string{}, 通用类型: map[string][]string{},
 		记录字段: map[string]map[string]string{}, 记录字段序: map[string][]string{}, 联合成员: map[string]map[string]string{},
 		联合序: map[string][]string{}, 当前分支: map[string]string{},
-		别名表: map[string]string{}, 输入表: map[string]string{}, 输出名: map[string]bool{}}
+		别名表: map[string]string{}, 输入表: map[string]string{}, 输出名: map[string]bool{},
+		外部: map[string]*parse.ExternalSection{}}
 	d.全局变 = map[string]bool{}
 	d.收集签名(art)
 	// `输出：` 段的名字集合：例段据此区分期望值与输入（§1.6.6）
@@ -201,6 +203,21 @@ func Lower(art *parse.Article) *sir.Node {
 			模块 = append(模块, d.通用(v))
 		case *parse.FunctionSection:
 			模块 = append(模块, d.函数(v))
+		case *parse.ExternalSection:
+			// 一.5.4 FFI：外部函数声明 → 注册签名 + 生成 func 节点（空体）
+			// 后端识别 ccall 属性后生成平台 FFI 调用（C extern / Go 需 cgo / Rust #[no_mangle]）
+			d.函数结果[v.Name] = v.ResultType
+			形参类型 := make([]string, 0, len(v.Params))
+			for _, p := range v.Params {
+				形参类型 = append(形参类型, p.TypeRef)
+			}
+			d.函数参数[v.Name] = 形参类型
+			模块 = append(模块, sir.L(
+				sir.A("func"), sir.A(d.名(v.Name)),
+				d.参数(v.Params),
+				sir.L(sir.A("result"), d.类型名(v.ResultType)),
+				sir.L(sir.A("body"), sir.A("ccall")),
+			))
 		case *parse.SetSection:
 			模块 = append(模块, d.全局(v)...)
 		case *parse.RuleSection:
@@ -211,6 +228,12 @@ func Lower(art *parse.Article) *sir.Node {
 		case *parse.ThreadSection:
 			// 线程与通道在本版是串行执行：段名登记成全局整数占位，
 			// 创建/等待/发送/接收不产生实际指令（§1.6.5 明确串行 / R-SER-138）
+			if v.Name != "" {
+				模块 = append(模块, sir.L(sir.A("global"), sir.A(d.名(v.Name)), sir.A("Int64")))
+			}
+		case *parse.CoroutineSection:
+			// 协程段（一.1.1 #6）：段名登记成全局整数占位，
+			// 段体内的让出语句由后端按协程语义发射。
 			if v.Name != "" {
 				模块 = append(模块, sir.L(sir.A("global"), sir.A(d.名(v.Name)), sir.A("Int64")))
 			}
@@ -1084,6 +1107,26 @@ func (d *降级) 内嵌段(s parse.Section, 已定义 作用域) []*sir.Node {
 	case *parse.SystemSection:
 		return []*sir.Node{sir.L(sir.A("asm"),
 			sir.L(append([]*sir.Node{sir.A("body")}, d.语句组在(v.Body, 已定义)...)...))}
+	case *parse.ExternalSection:
+		// 一.5.4 FFI：外部函数声明 → func 节点 + ccall 标记（外部函数无代码体）。
+		// 名字用拼音 mangle（与内部函数一致），emit 层通过 函数.外部 标志区分：
+		//   LLVM → declare（不 define）
+		//   C    → 跳过 define（调用点生成 extern 调用）
+		//   Go/Rust → 暂不生成（FFI 需要 cgo/extern 块，下轮补）
+		d.函数结果[v.Name] = v.ResultType
+		形参类型 := make([]string, 0, len(v.Params))
+		for _, p := range v.Params {
+			形参类型 = append(形参类型, p.TypeRef)
+		}
+		d.函数参数[v.Name] = 形参类型
+		return []*sir.Node{
+			sir.L(
+				sir.A("func"), sir.A(d.名(v.Name)),
+				d.参数(v.Params),
+				sir.L(sir.A("result"), d.类型名(v.ResultType)),
+				sir.L(sir.A("body"), sir.A("ccall")),
+			),
+		}
 	case *parse.AssemblySection:
 		// §1.4.6：汇编段内全部字节原样保留，交给后端按目标平台处理
 		return []*sir.Node{sir.L(sir.A("inline-asm"), sir.A(v.Code))}
@@ -1561,6 +1604,14 @@ func (d *降级) 收集签名(art *parse.Article) {
 				d.别名表[e.Name] = e.BaseType
 			}
 		case *parse.FunctionSection:
+			d.函数结果[v.Name] = v.ResultType
+			var 参 []string
+			for _, p := range v.Params {
+				参 = append(参, p.TypeRef)
+			}
+			d.函数参数[v.Name] = 参
+		case *parse.ExternalSection:
+			// 一.5.4 FFI：外部函数登记签名（与内部函数同等地位）
 			d.函数结果[v.Name] = v.ResultType
 			var 参 []string
 			for _, p := range v.Params {

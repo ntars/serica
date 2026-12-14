@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 词表门禁：
-#   1 `serica words --count` 必须等于 115（§0A.1 判据 3 / R-SER-01 封版）
+#   1 `serica words --count` 必须等于 118（§0A.1 判据 3 / R-SER-01 封版 / D-0006 扩版）
 #   2 同一个词不得映射到两个不同 TOK（R-SER-302/303：`空` 曾同时注册
 #     TOK_空 与 TOK_空值，后者 parser 从不认，落点依赖排序）
 #
@@ -11,11 +11,11 @@ cd "$(dirname "$0")/../.." || exit 2
 fail=0
 
 n=$(./serica words --count)
-if [ "$n" = "115" ]; then
-	echo "计数：115 OK"
+if [ "$n" = "118" ]; then
+	echo "计数：118 OK"
 else
 	fail=$((fail + 1))
-	echo "计数：${n}（应为 115，R-SER-01 封版）"
+	echo "计数：${n}（应为 118，R-SER-01 封版 / D-0006 扩版）"
 fi
 
 python3 - <<'PY' || fail=$((fail + 1))

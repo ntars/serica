@@ -31,6 +31,7 @@ const (
 	TOK_收尾
 	TOK_并行
 	TOK_系统
+	TOK_外部
 	TOK_汇编
 	TOK_例
 	TOK_输出
@@ -172,6 +173,10 @@ const (
 
 	// 特殊
 	TOK_汇编结束
+
+	// 协程（一.1.1 #6，2026-12-14 接入）
+	TOK_协程
+	TOK_让出
 )
 
 func (t TokenType) String() string {
@@ -226,6 +231,8 @@ func (t TokenType) String() string {
 		return "并行："
 	case TOK_系统:
 		return "系统："
+	case TOK_外部:
+		return "外部："
 	case TOK_汇编:
 		return "汇编："
 	case TOK_例:
@@ -236,6 +243,10 @@ func (t TokenType) String() string {
 		return "段结束。"
 	case TOK_汇编结束:
 		return "汇编结束。"
+	case TOK_协程:
+		return "协程："
+	case TOK_让出:
+		return "让出。"
 	case TOK_真:
 		return "真"
 	case TOK_假:

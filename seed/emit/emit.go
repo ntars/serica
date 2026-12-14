@@ -583,6 +583,11 @@ func (m *模块) 头() {
 	m.b.WriteString("declare i64 @serica_send_text(i64, i8*)\n")
 	m.b.WriteString("declare i8* @serica_recv_text(i64)\n")
 	m.b.WriteString("declare void @serica_close_conn(i64)\n")
+	// 网络原语（一.5 #3）：解析域名/请求HTTP/读取HTTP头/读取HTTP状态
+	m.b.WriteString("declare i8* @serica_resolve(i8*)\n")
+	m.b.WriteString("declare i8* @serica_http_get(i8*)\n")
+	m.b.WriteString("declare i8* @serica_http_header(i8*, i8*)\n")
+	m.b.WriteString("declare i64 @serica_http_status(i8*)\n")
 	m.b.WriteString("declare i64 @serica_now()\n")
 	m.b.WriteString("declare void @serica_sleep_ms(i64)\n")
 	m.b.WriteString("declare i64 @serica_rand_range(i64, i64)\n")
@@ -3216,6 +3221,15 @@ func (c *上下文) 发调用(n *sir.Node, 要值 bool) (string, error) {
 		return c.发一元内置(实参, "i64", "@serica_recv_text", "i8*")
 	case "关闭连接":
 		return c.发一元内置(实参, "i64", "@serica_close_conn", "void")
+	// 网络原语（一.5 #3）：解析域名/请求HTTP/读取HTTP头/读取HTTP状态
+	case "解析域名":
+		return c.发一元内置(实参, "i8*", "@serica_resolve", "i8*")
+	case "请求HTTP":
+		return c.发一元内置(实参, "i8*", "@serica_http_get", "i8*")
+	case "读取HTTP头":
+		return c.发内置(实参, []string{"i8*", "i8*"}, "@serica_http_header", "i8*")
+	case "读取HTTP状态":
+		return c.发一元内置(实参, "i8*", "@serica_http_status", "i64")
 	case "当前时间":
 		return c.发无参内置("@serica_now", "i64")
 	case "休眠":
