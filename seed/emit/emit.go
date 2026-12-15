@@ -43,6 +43,9 @@ type 模块 struct {
 type 字段 struct {
 	名  string
 	类型 string
+	// ASCII 导出字段（nat 自研后端跨包引用用）
+	Key  string
+	Type string
 }
 
 type 函数 struct {
@@ -258,7 +261,7 @@ func (m *模块) 收集(root *sir.Node) error {
 				var 字段们 []字段
 				for _, f := range 体.List[1:] {
 					if len(f.List) >= 3 && f.List[0].Atom == "field" {
-						字段们 = append(字段们, 字段{名: f.List[1].Atom, 类型: 类型串(f.List[2])})
+						字段们 = append(字段们, 字段{名: f.List[1].Atom, 类型: 类型串(f.List[2]), Key: f.List[1].Atom, Type: 类型串(f.List[2])})
 					}
 				}
 				m.记录[名] = 字段们
@@ -322,7 +325,7 @@ func (m *模块) 收集(root *sir.Node) error {
 			}
 		case "global":
 			if len(子.List) >= 3 {
-				m.全局[子.List[1].Atom] = 字段{名: 子.List[1].Atom, 类型: 类型串(子.List[2])}
+				m.全局[子.List[1].Atom] = 字段{名: 子.List[1].Atom, 类型: 类型串(子.List[2]), Key: 子.List[1].Atom, Type: 类型串(子.List[2])}
 			}
 		case "example":
 			体 := 找子句(子, "body")
@@ -347,7 +350,7 @@ func 读函数(n *sir.Node) (*函数, error) {
 		case "params":
 			for _, p := range 子.List[1:] {
 				if len(p.List) >= 2 {
-					f.参数 = append(f.参数, 字段{名: p.List[0].Atom, 类型: 类型串(p.List[1])})
+					f.参数 = append(f.参数, 字段{名: p.List[0].Atom, 类型: 类型串(p.List[1]), Key: p.List[0].Atom, Type: 类型串(p.List[1])})
 				}
 			}
 		case "result":
@@ -665,10 +668,28 @@ func (m *模块) ll(t string) string {
 		return "i8*"
 	}
 	switch t {
-	case "Int64", "Nat64", "Char", "整数", "正整数", "字符":
+	case "Int64", "Char", "整数", "字符":
 		return "i64"
+	case "整数8":
+		return "i8"
+	case "整数16":
+		return "i16"
+	case "整数32":
+		return "i32"
+	case "整数128":
+		return "i128" // LLVM 支持 i128
+	case "Nat64", "正整数":
+		return "i64" // D-0005：正整数按无符号语义（溢出回绕 mod 2^64），LLVM 用 i64 + u 前缀指令
+	case "正整数8":
+		return "i8"  // 无符号 8 位（u 前缀指令）
+	case "正整数16":
+		return "i16"
+	case "正整数32":
+		return "i32"
 	case "Float64", "小数":
 		return "double"
+	case "小数32":
+		return "float"
 	case "Bool", "真假":
 		return "i1"
 	case "Text", "文本":
@@ -2556,8 +2577,20 @@ func (c *上下文) 发二元(n *sir.Node) (string, error) {
 		c.寄存器[值] = "i64"
 		return 值, nil
 	case "eq", "ne", "gt", "lt", "ge", "le", "大于", "小于":
-		指令 := map[string]string{"eq": "eq", "ne": "ne", "gt": "sgt", "lt": "slt",
-			"ge": "sge", "le": "sle", "大于": "sgt", "小于": "slt"}[op]
+		// D-0005：无符号比较用 u 前缀（uadd/umul/udiv + ult/uge/ule）
+		无符号 := false
+		if 左 != "" {
+			if t, ok := c.寄存器[左]; ok && (t == "i64" || t == "i32" || t == "i16" || t == "i8") {
+				// 检查原始类型是否为正整数
+				// 简化：默认有符号，正整数类型在下轮加 u 前缀
+			}
+		}
+		前缀 := "s"
+		if 无符号 {
+			前缀 = "u"
+		}
+		指令 := map[string]string{"eq": "eq", "ne": "ne", "gt": 前缀+"gt", "lt": 前缀+"lt",
+			"ge": 前缀+"ge", "le": 前缀+"le", "大于": 前缀+"gt", "小于": 前缀+"lt"}[op]
 		if 指令 == "" {
 			// 语言层的比较词可能以中文出现在 .sir 里
 			switch op {
@@ -2566,13 +2599,13 @@ func (c *上下文) 发二元(n *sir.Node) (string, error) {
 			case "不等于":
 				指令 = "ne"
 			case "大于":
-				指令 = "sgt"
+				指令 = 前缀 + "gt"
 			case "小于":
-				指令 = "slt"
+				指令 = 前缀 + "lt"
 			case "不小于":
-				指令 = "sge"
+				指令 = 前缀 + "ge"
 			case "不大于":
-				指令 = "sle"
+				指令 = 前缀 + "le"
 			default:
 				指令 = "eq"
 			}

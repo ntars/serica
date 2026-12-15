@@ -1190,6 +1190,12 @@ func 兼容(目标, 值 string) bool {
 	if 目标 == 值 {
 		return true
 	}
+	// D-0005：宽度后缀类型接受整数/正整数字面量（截断到目标宽度）
+	if 是宽度后缀(目标) {
+		if 值 == "整数" || 值 == "正整数" || 值 == "小数" {
+			return true
+		}
+	}
 	// 容器类型实参可省略：可选 与 可选〈整数〉、成败 与 成败〈整数、文本〉
 	if 基名(目标) == 基名(值) && (strings.Contains(目标, "〈") || strings.Contains(值, "〈")) {
 		return true
@@ -1220,8 +1226,26 @@ func 兼容(目标, 值 string) bool {
 }
 
 // 窄化 判断是否会把「值」隐式塞进更窄的「目标」。
+// D-0005：真正的宽度后缀（整数8/正整数8/小数32，带数字后缀）的截断是预期行为，不报窄化。
+// 普通类型（整数/正整数/小数，无数字后缀）仍报窄化。
 func 窄化(目标, 值 string) bool {
+	if 是宽度后缀(目标) {
+		return false
+	}
 	return 目标 == 类整数 && 值 == 类小数
+}
+
+// 是宽度后缀 判断类型名是否带宽度数字后缀（整数8/正整数8/小数32 等）。
+func 是宽度后缀(t string) bool {
+	for _, s := range []string{"8", "16", "32", "64", "128"} {
+		if strings.HasSuffix(t, s) {
+			基 := strings.TrimSuffix(t, s)
+			if 基 == "整数" || 基 == "正整数" || 基 == "小数" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // 元素类型 取列表/数组/指针的元素类型。

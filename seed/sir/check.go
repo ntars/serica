@@ -513,6 +513,13 @@ func 类型已知(t *Node, 类型名 map[string]bool) bool {
 		switch t.Atom {
 		case "Int64", "Nat64", "Float64", "Bool", "Char", "Text", "Unit", "Never":
 			return true
+		// D-0005：宽度后缀类型
+		case "Int8", "Int16", "Int32", "Int128":
+			return true
+		case "Nat8", "Nat16", "Nat32":
+			return true
+		case "Float32":
+			return true
 		}
 		return 类型名[t.Atom]
 	}

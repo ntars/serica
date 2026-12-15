@@ -149,10 +149,20 @@ func goType(t string) string {
 		return goType(内)
 	}
 	switch t {
-	case "Int64", "Nat64", "Char", "整数", "正整数", "字符":
+	case "Int64", "Char", "整数", "字符":
+		return "int64"
+	case "整数8", "整数16", "整数32", "整数128":
+		return "int64" // D-0005：统一 int64 存储，截断在运行时做
+	case "正整数":
+		return "int64" // D-0005：无符号语义（溢出回绕），Go 用 int64 + uint64 转换
+	case "正整数8", "正整数16", "正整数32":
+		return "int64" // D-0005：统一 int64 存储
+	case "Nat64":
 		return "int64"
 	case "Float64", "小数":
 		return "float64"
+	case "小数32":
+		return "float64" // D-0005：统一 float64 存储，精度截断在运行时做
 	case "Bool", "真假":
 		return "bool"
 	case "Text", "文本":
@@ -201,10 +211,28 @@ func cType(t string) string {
 		return cType(内)
 	}
 	switch t {
-	case "Int64", "Nat64", "Char", "整数", "正整数", "字符":
+	case "Int64", "Char", "整数", "字符":
+		return "long long"
+	case "整数8":
+		return "int8_t"
+	case "整数16":
+		return "int16_t"
+	case "整数32":
+		return "int32_t"
+	case "正整数":
+		return "unsigned long long" // D-0005
+	case "正整数8":
+		return "uint8_t"
+	case "正整数16":
+		return "uint16_t"
+	case "正整数32":
+		return "uint32_t"
+	case "Nat64":
 		return "long long"
 	case "Float64", "小数":
 		return "double"
+	case "小数32":
+		return "float"
 	case "Bool", "真假":
 		return "int"
 	case "Text", "文本":
@@ -259,10 +287,28 @@ func rustType(t string) string {
 		return rustType(内)
 	}
 	switch t {
-	case "Int64", "Nat64", "Char", "整数", "正整数", "字符":
+	case "Int64", "Char", "整数", "字符":
+		return "i64"
+	case "整数8":
+		return "i8"
+	case "整数16":
+		return "i16"
+	case "整数32":
+		return "i32"
+	case "正整数":
+		return "i64" // D-0005：无符号语义，Rust 用 i64 + u64 转换
+	case "正整数8":
+		return "i8"
+	case "正整数16":
+		return "i16"
+	case "正整数32":
+		return "i32"
+	case "Nat64":
 		return "i64"
 	case "Float64", "小数":
 		return "f64"
+	case "小数32":
+		return "f32"
 	case "Bool", "真假":
 		return "i64" // 布尔列表元素存为 int64 (0/1)，与整数列表复用槽位
 	case "Text", "文本":

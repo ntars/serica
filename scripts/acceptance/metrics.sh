@@ -24,7 +24,7 @@ LOGTEXT = None
 if '--from-log' in sys.argv:
     i = sys.argv.index('--from-log')
     if i + 1 < len(sys.argv):
-        LOGTEXT = open(sys.argv[i + 1], encoding='utf-8').read()
+        LOGTEXT = open(sys.argv[i + 1], encoding='utf-8', errors='replace').read()
 
 # 名字 -> (命令, 抽取正则, 用哪个分组)
 # 名字 -> (all.sh 里的 step 标签, 单独跑的命令, 正则, 分组)
@@ -108,7 +108,7 @@ if bad:
     sys.exit(1)
 
 try:
-    old = json.load(open(OUT, encoding='utf-8'))
+    old = json.load(open(OUT, encoding='utf-8', errors='replace'))
 except Exception:
     old = {}
 
@@ -122,7 +122,7 @@ if MODE == '--check':
     print(f'metrics：{len(got)} 项与 {OUT} 一致')
     sys.exit(0)
 
-with open(OUT, 'w', encoding='utf-8') as f:
+with open(OUT, 'w', encoding='utf-8', errors='replace') as f:
     json.dump(got, f, ensure_ascii=False, indent=2, sort_keys=True)
     f.write('\n')
 print(f'metrics：已写入 {OUT}（{len(got)} 项）')

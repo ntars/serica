@@ -26,6 +26,8 @@ const go运行时代码 = `import (
 // 在 Go 的内存模型里构成全屏障（R-SER-364）。
 var rt_fence_slot uint64
 
+
+
 func rt_ptradd(p any, n int64) unsafe.Pointer {
 	return unsafe.Pointer(uintptr(reflect.ValueOf(p).Pointer()) + uintptr(n))
 }
@@ -259,6 +261,18 @@ func rt_iadd(a, b int64) int64 {
 		return 0
 	}
 	return c
+}
+
+// D-0005：无符号运算（溢出回绕 mod 2^64）
+func rt_uadd(a, b int64) int64 { return a + b }
+func rt_usub(a, b int64) int64 { return a - b }
+func rt_umul(a, b int64) int64 { return a * b }
+func rt_udiv(a, b int64) int64 {
+	if b == 0 {
+		rt_raise("整数除零")
+		return 0
+	}
+	return int64(uint64(a) / uint64(b))
 }
 
 func rt_isub(a, b int64) int64 {

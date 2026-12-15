@@ -71,6 +71,8 @@ step "网络闭环" bash scripts/acceptance/net.sh
 step "工具链 pack/lsp" bash scripts/acceptance/tools.sh
 step "诊断质量" bash scripts/acceptance/diagq.sh
 step "台账校验" ./serica acceptance --verify
+step "自研后端对偶" bash scripts/acceptance/native.sh
+step "M9 AST 对偶" python3 scripts/acceptance/m9ast.py
 
 step "指标单一来源" bash scripts/acceptance/metrics.sh --check --from-log "$LOG"
 

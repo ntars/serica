@@ -89,6 +89,24 @@ type 函数程序 struct {
 	IsExt  bool
 }
 
+// 同步指令 把 指令 的 ASCII 导出字段与中文字段同步。
+func 同步指令(条 *指令) {
+	条.Op, 条.ArgA, 条.ArgB, 条.ArgC, 条.Args, 条.Type = 条.K, 条.A, 条.B, 条.C, 条.P, 条.T
+}
+
+// 同步函数 把 函数程序 的 ASCII 导出字段与中文字段同步。
+func 同步函数(f *函数程序) {
+	f.Name = f.名
+	f.Result = f.结果
+	f.IsExt = f.外部
+	f.Params = f.参数
+	f.Locals = f.局部
+	f.Insts = f.指令
+	for i := range f.指令 {
+		同步指令(&f.指令[i])
+	}
+}
+
 // 编译到三地址 把模块翻成 程序。
 func 编译到三地址(root *sir.Node) (*程序, error) {
 	m := &模块{
@@ -142,6 +160,9 @@ func 编译到三地址(root *sir.Node) (*程序, error) {
 		return nil, fmt.Errorf("模块里没有规则函数 rule")
 	}
 	// ASCII 导出字段同步（nat 自研后端跨包引用用）
+	for _, f := range p.函数 {
+		同步函数(f)
+	}
 	p.Fns = p.函数
 	p.Globs = p.全局
 	p.Recs = p.记录
@@ -218,7 +239,7 @@ func (p *程序) 发函数(f *函数, 环境 map[string]string, 实例名 string
 	}
 	fp := &函数程序{名: 名, 结果: 替换类型(f.结果, 环境)}
 	for _, 参 := range f.参数 {
-		fp.参数 = append(fp.参数, 字段{名: 参.名, 类型: 替换类型(参.类型, 环境)})
+		fp.参数 = append(fp.参数, 字段{名: 参.名, 类型: 替换类型(参.类型, 环境), Key: 参.名, Type: 替换类型(参.类型, 环境)})
 	}
 	p.签名[名] = fp.结果
 	c := &三地址{程: p, 函: fp, 环境: 环境, 变量: map[string]string{}, 常数: p.常数}

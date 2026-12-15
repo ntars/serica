@@ -970,6 +970,55 @@ func cmdBuild(args []string) {
 		fmt.Printf("%s: 已生成可执行文件（Go）\n", 输出)
 		return
 	}
+	// 自研后端（D-0003）：x86_64 / arm64 / wasm
+	if 目标 == "x86_64" || 目标 == "arm64" || 目标 == "wasm" {
+		p, err := nat.Compile(根)
+		if err != nil {
+			fmt.Printf("代码生成失败：%v\n", err)
+			os.Exit(1)
+		}
+		源码, err := p.Asm(目标)
+		if err != nil {
+			fmt.Printf("汇编生成失败：%v\n", err)
+			os.Exit(1)
+		}
+		if 输出 == "" {
+			输出 = 默认产物(文件)
+		}
+		后缀 := map[string]string{"x86_64": ".s", "arm64": ".s", "wasm": ".wat"}[目标]
+		if strings.HasSuffix(输出, 后缀) || strings.HasSuffix(输出, ".ll") {
+			if err := os.WriteFile(输出, []byte(源码), 0o644); err != nil {
+				fmt.Printf("写文件失败：%v\n", err)
+				os.Exit(1)
+			}
+			fmt.Printf("%s: 已生成 %s 汇编\n", 输出, 目标)
+			return
+		}
+		临时, err := os.MkdirTemp("", "serica-nat-")
+		if err != nil {
+			fmt.Printf("建临时目录失败：%v\n", err)
+			os.Exit(1)
+		}
+		defer os.RemoveAll(临时)
+		asm路径 := filepath.Join(临时, "prog.s")
+		if err := os.WriteFile(asm路径, []byte(源码), 0o644); err != nil {
+			fmt.Printf("写汇编失败：%v\n", err)
+			os.Exit(1)
+		}
+		cc, err := exec.LookPath("cc")
+		if err != nil {
+			fmt.Println("找不到 C 编译器")
+			os.Exit(1)
+		}
+		命令 := exec.Command(cc, "-O1", "-o", 输出, asm路径)
+		命令.Stderr = os.Stderr
+		if err := 命令.Run(); err != nil {
+			fmt.Printf("链接失败：%v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("%s: 已生成可执行文件（%s 自研后端）\n", 输出, 目标)
+		return
+	}
 	ir, err := emit.Emit(根)
 	if err != nil {
 		fmt.Printf("代码生成失败：%v\n", err)
@@ -1066,7 +1115,7 @@ func cmdRun(args []string) {
 	}
 	switch 目标 {
 	case "llvm-ir":
-	case "go", "c", "rust":
+	case "go", "c", "rust", "x86_64", "arm64", "wasm":
 		// 非 LLVM 目标：借 cmdBuild 生成可执行文件再跑
 		临时, err := os.MkdirTemp("", "serica-run-")
 		if err != nil {
@@ -1094,7 +1143,7 @@ func cmdRun(args []string) {
 		}
 		return
 	default:
-		fmt.Printf("目标 %s 未实现（本版支持 llvm-ir|go|c|rust）\n", 目标)
+		fmt.Printf("目标 %s 未实现（本版支持 llvm-ir|go|c|rust|x86_64|arm64|wasm）\n", 目标)
 		os.Exit(2)
 	}
 	文, 好 := 解析一篇(文件)

@@ -398,6 +398,10 @@ if [ -f "$DIAG" ]; then
   nself=0
   for SF in tests/自举/*.serica; do
     [ -f "$SF" ] || continue
+    # 段解析AST2 是 AST 计数器（输出函数/调用/循环数），不是块诊断器（期望 0）
+    case "$(basename "$SF")" in
+      段解析AST2.serica|段解析AST.serica) continue ;;
+    esac
     nself=$((nself + 1))
     WANT8=$(_blk_ref "$SF")
     SBIN=/tmp/serica_self_$$_go
@@ -421,6 +425,10 @@ if [ -f "$ENTRY" ]; then
     fail10=0; nrepo=0
     for SF in std/*.serica tests/标准库/*.serica tests/自举/*.serica; do
       [ -f "$SF" ] || continue
+      # AST 计数器不是块诊断器（期望 0），排除
+      case "$(basename "$SF")" in
+        段解析AST2.serica|段解析AST.serica) continue ;;
+      esac
       nrepo=$((nrepo + 1))
       want=$(_blk_ref "$SF")
       got=$("$EBIN" "$SF" 2>&1 | tail -1)

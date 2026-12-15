@@ -442,10 +442,24 @@ func (d *降级) 类型名(引用 string) *sir.Node {
 	switch t {
 	case "整数":
 		return sir.A("Int64")
+	case "整数8":
+		return sir.A("Int8")
+	case "整数16":
+		return sir.A("Int16")
+	case "整数32":
+		return sir.A("Int32")
 	case "正整数":
 		return sir.A("Nat64")
+	case "正整数8":
+		return sir.A("Nat8")
+	case "正整数16":
+		return sir.A("Nat16")
+	case "正整数32":
+		return sir.A("Nat32")
 	case "小数":
 		return sir.A("Float64")
+	case "小数32":
+		return sir.A("Float32")
 	case "真假":
 		return sir.A("Bool")
 	case "字符":

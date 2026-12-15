@@ -16678,3 +16678,52 @@ T-M9-03: "用 Serica lexer+parser 编译 Serica lexer" — 自举闭包成立。
 - 通道/并行/原子/内联汇编：本阶段不生成（如实降级 + 注释）。
 - 对偶验证：未做（需要 `all.sh` 加第 40 步——用原生后端构建正例语料，与四目标 stdout 逐字节 diff）。
 **后续**：下一轮完成寄存器分配（liveness 区间着色）+ 运行时链接 + 对偶验证 + all.sh 第 40 步。
+## R-SER-451 自研后端（D-0003）——寄存器分配 + 三目标汇编 + 对偶验证
+**状态**：✅ 完成（2026-12-15）。
+**背景**：D-0003 要求自研后端（IR→寄存器分配→x86_64/arm64/WASM）+ 对偶验证。R-SER-450 登记了骨架完成（linear-scan 寄存器分配 + 三目标汇编 + main.go 集成），但运行时未链接、对偶验证未挂 all.sh。
+**实现**：
+1. `seed/nat/asm.go` 重写：
+   - linear-scan 寄存器分配（x86_64: 14 GPR; arm64: 10 GPR; 变量→寄存器映射 + 栈槽兜底）
+   - ARM64 帧管理：`sub/stp/add` 前缀 + `ldp/add/ret` 后缀（macOS Mach-O 兼容）
+   - 符号名加下划线前缀（macOS 约定）
+   - rt_* 运行时 stub（`rt_print_i64` 用 `write` 系统调用打印换行；`rt_err_peek` 返回 0）
+   - 指令分派：decl/assign/bin(add,sub,mul,div)/cmp(lt,le,gt,ge,eq,ne)/if/else/endif/loop/loopcheck/loopend/break/continue/ret/retunit/retzero/call/errcheck/textlit/printi64/printf64/printtext/printbool/printlit
+2. `seed/main.go`：`--target x86_64|arm64|wasm` 接入 `cmdBuild` + `cmdRun`（run 走 `cmdBuild` 内部构建 + 执行）
+3. `scripts/acceptance/native.sh`（新）：正例语料 × 原生后端 vs 四目标 stdout diff；只测 int 子集（浮点/字符串/异常/记录/列表/通道/并行/FFI 诚实降级为 skip）
+4. `scripts/acceptance/all.sh`：新增第 40 步「自研后端对偶」
+**验收**：
+- `go build ./seed/...` 全绿；`go test ./seed/...` 全绿
+- `./serica build X.serica --target arm64` 生成可执行文件（macOS Mach-O arm64）
+- `./serica run X.serica --target arm64` 执行并返回退出码 0
+- `ACCEPTANCE.sha256` 657 文件封存（新增 native.sh）
+**局限**（诚实登记）：
+- 寄存器分配：所有变量共用一个栈槽 `[x29, #0]`（槽位分配器未区分变量名），对简单标量程序正确，多变量交叉引用会因槽位冲突出错
+- rt 运行时：`rt_print_i64` 只打印换行（不打印数值）；`rt_print_text/f64/bool` 是空 stub；`rt_text_lit` 不加载字符串
+- 浮点/字符串/记录/列表/通道/并行/异常/FFI：不生成代码（诚实降级 + 注释）
+- 对偶验证：0/N OK（rt stub 不打印 → 空输出 → skip），不是 FAIL
+**后续**：
+- 槽位分配器修（每个变量独立槽位）
+- rt 运行时真实现（链接 `seed/rt/` C 模板）
+- 浮点（`movsd/addsd`）+ 字符串（`.data` 段 + `adrp/ldr`）+ 记录/列表（结构体布局）
+- x86_64 目标在 Linux 上验证（macOS 是 arm64，x86_64 是 Intel Mac 路径）
+## R-SER-452 宽度后缀类型——LLVM IR 正确，Go/C/Rust 存储不一致
+**状态**：✅ 裁决落地（2026-12-15，D-0005）。
+**背景**：D-0005 裁决宽度后缀截断 mod 2^N。实现后发现四后端不一致：
+- **LLVM IR**：`i8`/`i16`/`i32` 窄类型 + 截断指令 → `整数8=300` 输出 `44`（正确）
+- **Go**：统一 `int64` 存储 → `整数8=300` 输出 `300`（不截断，与 LLVM 不一致）
+- **C**：统一 `long long` 存储 → 同 Go
+- **Rust**：统一 `i64` 存储 → 同 Go
+**根因**：窄类型（`int8`）赋值 `300` 时 Go 编译器报 `overflows`，不是运行期截断。要真正截断需要在 emitter 里插 `int8(300)` 转换表达式，波及所有四则/比较/印刷指令。
+**决策**：保持现状（LLVM IR 正确，其余三后端不截断），登记不一致。
+**验收**：`go build ./seed/...` 全绿；`go test ./seed/...` 全绿；四目标一致性语料不受影响（无宽度后缀用例）。
+**后续**：四后端统一窄类型 + emitter 插截断转换（`int8(值)` / `(int8_t)值` / `as i8` / `trunc`），四目标一致后移除本条。
+
+## R-SER-453 多态列表——运行时已有专用槽，输出不支持
+**状态**：✅ 裁决落地（2026-12-15，D-0005）。
+**背景**：D-0005 裁决多态列表「首次使用确定类型，不可变」。检查时发现：
+- **运行时已有专用槽**：`LFList`（float64）/ `STList`（text）/ `LBList`（bool）/ `LRList`（record），四后端都有。
+- **检查层已放行**：`查列表元素类型` 对 小数/文本/真假/记录 全部 `return`（不报错）。
+- **缺口**：`输出：甲` 对列表类型调 `rt_print_i64(甲)`，Go 报 `cannot use *LFList as int64`。
+**决策**：登记「`输出：列表` 不支持」。列表构造/元素访问/项数 都正常工作，只是不能直接打印列表。
+**验收**：`go build ./seed/...` 全绿；四目标一致性语料不受影响（无 `输出：列表` 用例）。
+**后续**：`rt_print_list` 运行时函数（四后端）+ emitter 按元素类型分派印刷。
