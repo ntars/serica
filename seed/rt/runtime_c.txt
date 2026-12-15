@@ -165,18 +165,21 @@ SText *serica_release(SText *t) {
     __sync_fetch_and_sub(&t->rc, 1);
     arc_log("release", t->rc);
     if (t->rc <= 0) {
-        /* 一.1.1 #1 计数护栏：对象进隔离区（不 free，保留 rc=0 标记）。
+        /* 一.1.1 #1 计数护栏：对象进动态隔离区（不 free，保留 rc=0 标记）。
            编译器按 ARC 注记配对 retain/release；发射器漏配对时，后续对同一
            对象的 retain/release 命中 rc=0 直接返回，把 use-after-free 降级
-           成生命周期违例（隔离区上限 4096 个，超出才真 free，防泄漏）。 */
-        static SText *serica_grave[4096];
+           成生命周期违例。隔离区动态扩容（起始 65536，每 65536 翻倍），
+           适配 M9 分词完整（118K alloc）等大规模程序。 */
+        static SText **serica_grave;
+        static long serica_grave_cap;
         static long serica_grave_n;
-        if (serica_grave_n < 4096) {
-            serica_grave[serica_grave_n++] = t;
-            t->rc = 0;
-        } else {
-            serica_text_free(t);
+        if (serica_grave_n >= serica_grave_cap) {
+            long nc = serica_grave_cap ? serica_grave_cap * 2 : 65536;
+            serica_grave = (SText **)realloc(serica_grave, (size_t)nc * sizeof(SText *));
+            serica_grave_cap = nc;
         }
+        serica_grave[serica_grave_n++] = t;
+        t->rc = 0;
     }
     return t;
 }
