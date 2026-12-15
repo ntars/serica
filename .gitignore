@@ -42,3 +42,4 @@ build/
 # Python 缓存（转换器为脚本，不入库）
 __pycache__/
 *.pyc
+.ACCEPTANCE.log.*
