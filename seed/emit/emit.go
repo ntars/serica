@@ -6,6 +6,7 @@ package emit
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,6 +14,9 @@ import (
 	"serica/seed/lex"
 	"serica/seed/sir"
 )
+
+// 文本返回模式 匹配 `  ret i8* <值>\n`，值为寄存器/常量指针/null（ARC 规则 3 用）
+var 文本返回模式 = regexp.MustCompile(`^  ret i8\* (%t\d+|@[.\w]+|null)\n$`)
 
 // 模块 保存一个 `.sir` 模块里发射需要的符号。
 type 模块 struct {
@@ -36,7 +40,9 @@ type 模块 struct {
 	串序   []string
 	已用块名 map[string]bool
 	通道   []通道字段 // `通道：` 声明（§1.11.5）
-	有协程 bool          // 是否有任何 `协程：` 段（头() 里决定是否 declare 调度器）
+	有协程 bool     // 是否有任何 `协程：` 段（头() 里决定是否 declare 调度器）
+	有ARC调用 bool   // 代码里是否真的调用 retain/release（头() 据此 declare，R-SER-455）
+	有弱引用调用 bool // 代码里是否调用弱引用原语
 	协程段 []协程段项 // `协程：` 段（一.1.1 #6 M:N 协程）：名 + 段体
 	b    strings.Builder
 	n    int
@@ -110,6 +116,10 @@ type 上下文 struct {
 	// 在捕获 进入 `出错：` 段后置位：段内读到的标志仍是「刚才那次抛出」，
 	// 若在这里插异常检查会立刻又跳回本段，形成死循环（R-SER-214）
 	在捕获 int
+	// 最后值 最近一条表达式语句产出的 SSA 名（如 weak-new；§1.2）
+	最后值 string
+	// 句序 当前语句在函数体里的序号（无值返回取「上一句表达式」用，§1.2）
+	句序 int
 }
 
 type 循环帧 struct {
@@ -216,6 +226,17 @@ entry:
 			return "", fmt.Errorf("通用实例 %s：%w", 求.名, err)
 		}
 		m.b.WriteString(文本)
+	}
+	// ARC/弱引用 declare（一.1.1 #1 / R-SER-455）：函数发射完之后按实际用法补。
+	// 不能放 头()：那时还没扫函数体；无条件 declare 会污染未调用函数的位模式。
+	if m.有ARC调用 {
+		m.b.WriteString("declare i8* @serica_retain(i8*)\n")
+		m.b.WriteString("declare i8* @serica_release(i8*)\n")
+	}
+	if m.有弱引用调用 {
+		m.b.WriteString("declare i8* @serica_weak_new(i8*)\n")
+		m.b.WriteString("declare i8* @serica_weak_load(i8*)\n")
+		m.b.WriteString("declare void @serica_weak_free(i8*)\n")
 	}
 	// main 先渲染到临时缓冲：pthread 入口函数既要调用用户函数（已定义），
 	// 又要被 main 调用（要先可见）。本机 clang 不接受 declare+define 同名，
@@ -360,6 +381,32 @@ func (m *模块) 收集(root *sir.Node) error {
 				}
 			}
 		}
+	}
+	// ARC declare 决策（一.1.1 #1 / R-SER-455）：只有代码真调用了才 declare。
+	// 无条件 declare 会被 LLVM 优化器传播进未调用的函数，污染定长数组的位模式。
+	var 扫ARC func(n *sir.Node)
+	扫ARC = func(n *sir.Node) {
+		if n == nil {
+			return
+		}
+		if n.Atom == "retain" || n.Atom == "release" {
+			m.有ARC调用 = true
+		}
+		if n.Atom == "weak-new" || n.Atom == "weak-load" || n.Atom == "weak-free" {
+			m.有弱引用调用 = true
+		}
+		for _, 子 := range n.List {
+			扫ARC(子)
+		}
+	}
+	for _, 函 := range m.函数 {
+		扫ARC(函.体)
+	}
+	for _, 前置 := range m.系统前置 {
+		扫ARC(前置)
+	}
+	for _, 段 := range m.协程段 {
+		扫ARC(段.体)
 	}
 	return nil
 }
@@ -561,10 +608,16 @@ func (m *模块) 头() {
 	m.b.WriteString("declare i32 @pthread_join(i8*, i8**)\n")
 	// M:N 协程（一.1.1 #6）：调度器 + 让出。Sema 由 main 建立；协程体是独立函数。
 	// 只要模块里出现协程段就 declare（main 或协程函数都用到），clang 需要声明在前。
-	m.b.WriteString("declare void @serica_coro_init(i64)\n")
-	m.b.WriteString("declare void @serica_coro_run(i64, i8*)\n")
-	m.b.WriteString("declare void @serica_yield(i8*)\n")
-	m.b.WriteString("declare void @serica_coro_wait()\n")
+	if m.有协程 {
+		m.b.WriteString("declare void @serica_coro_init(i64)\n")
+		m.b.WriteString("declare void @serica_coro_run(i64, i8*)\n")
+		m.b.WriteString("declare void @serica_yield(i8*)\n")
+		m.b.WriteString("declare void @serica_coro_wait()\n")
+	}
+	// ARC 原语（一.1.1 #1）：仅在代码里真的调用了才 declare。
+	// C 运行时的引用计数护栏（隔离区）在 -O1 下需要这些符号可见；
+	// 无条件 declare 会被 LLVM 优化器传播进未调用的函数（定长数组的 GEP 槽），
+	// 污染 llvm-ir 目标的位模式（convert 四目标一致测试的教训，R-SER-455）。
 	// 任务函数不发 declare：本机 clang 对「declare + define 同名」直接报
 	// invalid redefinition（见 docs/parallel.md「llvm-ir 为什么仍是串行」）
 	m.b.WriteString("declare i32 @putchar(i32)\n")
@@ -822,6 +875,64 @@ func 找返回值(n *sir.Node) *sir.Node {
 }
 
 // 发函数 生成一个 LLVM 函数定义。
+// 扫函数ARC 看函数体里有没有需要 ARC/弱引用 declare 的结构（一.1.1 #1 / R-SER-455）：
+// 文本（i8*）槽的 set、文本返回、弱引用调用。只有真的会用才 declare——
+// 无条件 declare 会被 LLVM 优化器传播进未调用的函数，污染定长数组位模式。
+func (m *模块) 扫函数ARC(f *函数) {
+	需要ARC := false
+	需要弱 := false
+	var 扫 func(n *sir.Node)
+	扫 = func(n *sir.Node) {
+		if n == nil {
+			return
+		}
+		switch n.Atom {
+		case "weak-new", "weak-load", "weak-free":
+			需要弱 = true
+		case "set":
+			if len(n.List) >= 2 {
+				名 := n.List[1].Atom
+				if 名 != "" {
+					if v, ok := m.暂变(f, 名); ok && v == "i8*" {
+						需要ARC = true
+					}
+				} else if len(n.List) > 1 && n.List[1].Atom == "" {
+					// 复合目标（字段/下标）：可能是文本列表槽
+					需要ARC = true
+				}
+			}
+		case "return":
+			// 文本返回（函数结果 i8* 或 Text）
+			if f.结果 == "Text" {
+				需要ARC = true
+			}
+		}
+		for _, 子 := range n.List {
+			扫(子)
+		}
+	}
+	扫(f.体)
+	if 需要ARC {
+		m.有ARC调用 = true
+	}
+	if 需要弱 {
+		m.有弱引用调用 = true
+	}
+}
+
+// 暂变 查名字在函数里的 LLVM 槽类型（参数 + 全局兜底）——只用于 declare 决策。
+func (m *模块) 暂变(f *函数, 名 string) (string, bool) {
+	for _, p := range f.参数 {
+		if p.名 == 名 {
+			return m.llr(p.类型, nil), true
+		}
+	}
+	if g, ok := m.全局[名]; ok {
+		return m.槽类型(g.类型), true
+	}
+	return "", false
+}
+
 func (m *模块) 发函数(f *函数, 环境 map[string]string, 实例名 string) (string, error) {
 	名 := f.名
 	if 实例名 != "" {
@@ -857,6 +968,11 @@ func (m *模块) 发函数(f *函数, 环境 map[string]string, 实例名 string
 		参名 = append(参名, 参名式)
 	}
 	c := &上下文{模: m, 函: f, 环境: 环境, 变量: map[string]*变量{}, 寄存器: map[string]string{}, 当前: "entry", 返回型: 结果}
+	// ARC declare 决策（一.1.1 #1 / R-SER-455）：只有本函数真的会发 ARC 指令才置标志
+	//（文本槽赋值 / 文本返回 / 弱引用）。头() 在函数发射完之后补 declare。
+	if 名 != "main" {
+		m.扫函数ARC(f)
+	}
 	c.写(fmt.Sprintf("define %s @%s(%s) {\n", 结果, 名, strings.Join(参, ", ")))
 	c.写("entry:\n")
 	// 调用栈帧（§1.12.1）：未捕获的抛出要打印文本 + 调用栈。
@@ -959,7 +1075,7 @@ func (c *上下文) 发体(n *sir.Node) error {
 	if n == nil {
 		return nil
 	}
-	for _, 句 := range n.List {
+	for i, 句 := range n.List {
 		if 句.Atom != "" || len(句.List) == 0 {
 			continue
 		}
@@ -968,6 +1084,7 @@ func (c *上下文) 发体(n *sir.Node) error {
 		if c.已终 {
 			break
 		}
+		c.句序 = i
 		if err := c.发语句(句); err != nil {
 			return err
 		}
@@ -1064,6 +1181,19 @@ func (c *上下文) 发语句(n *sir.Node) error {
 		c.已终 = true
 		return nil
 	case "return-unit":
+		// §1.2：无值返回在函数体结尾 = 返回上一句表达式的值。
+		// 文本函数（如弱引用赋值后收尾的规则段）需要把它落进返回值，
+		// 否则 main 打印的是空文本，例段断言必然失败（R-SER-456）。
+		if c.最后值 != "" && c.寄存器[c.最后值] == "i8*" {
+			目标 := c.返回型
+			if 目标 == "" {
+				目标 = "i8*"
+			}
+			c.发返回(fmt.Sprintf("  ret %s %s\n", 目标, c.转(c.最后值, 目标)))
+			c.最后值 = ""
+			c.已终 = true
+			return nil
+		}
 		c.发返回("  ret void\n")
 		c.已终 = true
 		return nil
@@ -1115,6 +1245,34 @@ func (c *上下文) 发语句(n *sir.Node) error {
 		return c.发try(n)
 	case "parallel":
 		return c.发并行(n)
+	case "weak-new":
+		// 弱引用【甲】（§1.10.3 / 一.1.1 #1）：包弱槽，不 retain。
+		if len(n.List) >= 2 {
+			值, e1 := c.发表达式(n.List[1])
+			if e1 != nil {
+				return e1
+			}
+			新 := fmt.Sprintf("%%t%d", c.模.n)
+			c.模.n++
+			c.写(fmt.Sprintf("  %s = call i8* @serica_weak_new(i8* %s)\n", 新, c.转(值, "i8*")))
+			c.寄存器[新] = "i8*"
+			c.最后值 = 新
+		}
+		return nil
+	case "weak-load":
+		// 读弱引用：目标已释放得 null（§1.10.3）。值由 最后值 兜底。
+		if len(n.List) >= 2 {
+			槽, e1 := c.发表达式(n.List[1])
+			if e1 != nil {
+				return e1
+			}
+			新 := fmt.Sprintf("%%t%d", c.模.n)
+			c.模.n++
+			c.写(fmt.Sprintf("  %s = call i8* @serica_weak_load(i8* %s)\n", 新, c.转(槽, "i8*")))
+			c.寄存器[新] = "i8*"
+			c.最后值 = 新
+		}
+		return nil
 	case "yield":
 		// M:N 协程让出（一.1.1 #6）：切到调度器，恢复时从下一块继续。
 		当前 := c.当前
@@ -1227,6 +1385,13 @@ func (c *上下文) 发语句(n *sir.Node) error {
 		}
 		return nil
 	}
+	// 裸表达式语句（如 `(weak-new …)` 单独成句）：求值并记住值，
+	// 供后续无值 `return` 使用（§1.2）。
+	if n.List[0].Atom == "" {
+		if v, err := c.发表达式(n); err == nil {
+			c.最后值 = v
+		}
+	}
 	return nil
 }
 
@@ -1319,6 +1484,16 @@ func (c *上下文) 发set(n *sir.Node) error {
 		v = 新
 	}
 	c.写(fmt.Sprintf("  store %s %s, %s* %s\n", 变.类型, c.转(v, 变.类型), 变.类型, 变.槽))
+	// ARC（一.1.1 #1）：文本（i8*）赋值——释放槽旧值（规则 1 释放半）；
+	// 槽本身持有新值的一份（规则 1 持有半），值不再 retain。
+	// 弱引用槽不插（规则 5：弱引用不持有）——弱槽里装的是弱槽包装，不是引用本身。
+	是弱槽 := strings.HasPrefix(变.言, "弱引用")
+	if !是弱槽 && 变.类型 == "i8*" && c.寄存器[v] == "i8*" {
+		旧 := fmt.Sprintf("%%t%d", c.模.n)
+		c.模.n++
+		c.写(fmt.Sprintf("  %s = load i8*, i8** %s\n", 旧, 变.槽))
+		c.写(fmt.Sprintf("  call void @serica_release(i8* %s)\n", 旧))
+	}
 	if err := c.异常检查(); err != nil {
 		return err
 	}
@@ -2708,6 +2883,17 @@ func (c *上下文) 发返回(s string) {
 	// 协程函数（`_fn` 后缀）不弹帧：让出点跨线程恢复，帧管理不适用（R-SER-454）
 	if !strings.HasSuffix(c.函.名, "_fn") {
 		c.写("  call void @serica_pop_clean()\n")
+	}
+	// ARC 规则 3：文本返回值 transfer——ret 前 retain 一份给调用方（一.1.1 #1）。
+	// 返回值可能是寄存器（%tN）、常量指针（@.sN 类）或 null；null 不动作。
+	是文本返回 := c.返回型 == "i8*" || (c.返回型 == "" && c.函.结果 == "Text")
+	if 是文本返回 {
+		if m := 文本返回模式.FindStringSubmatch(s); m != nil && m[1] != "null" {
+			新 := fmt.Sprintf("%%t%d", c.模.n)
+			c.模.n++
+			c.写(fmt.Sprintf("  %s = call i8* @serica_retain(i8* %s)\n", 新, m[1]))
+			s = fmt.Sprintf("  ret i8* %s\n", 新)
+		}
 	}
 	c.写(s)
 }

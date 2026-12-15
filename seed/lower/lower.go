@@ -1383,9 +1383,10 @@ func (d *降级) 表达式(x parse.Expr) *sir.Node {
 				}
 			}
 		}
-		// 弱引用【甲】（§1.10.3「弱引用赋值 → 不 retain」）：值表示上就是内部那个引用本身，
-		// 不增计数、不包装。以前没有这条分支，落到通用 call 生成 `(call ruo_yin_yong 甲)`，
-		// 四后端都当成不存在的函数 `ruo_yin_yong`，编译失败（R-SER-333）。
+		// 弱引用【甲】（§1.10.3「弱引用赋值 → 不 retain」）：
+		// 值表示上就是内部引用本身（R-SER-333）——四目标里弱槽与内部类型
+		// 共享同一份值表示，只是 ARC 侧不插 retain/release。直接透传内部引用；
+		// ARC 落地后 emit 层按「目标槽是否弱引用槽」决定是否释放旧值。
 		if 基 == "弱引用" && len(v.Args) == 1 {
 			return d.表达式(v.Args[0])
 		}
@@ -1717,7 +1718,9 @@ func (d *降级) 例体(body []parse.Statement) []*sir.Node {
 			值 = 折
 		}
 		if d.输出名[as.Target] {
-			// 期望值：emit 层在规则段跑完后拿它比对
+			// 期望值：emit 层在规则段跑完后拿它比对（§1.6.6）。
+			// 文本期望值是运行时文本对象（i8*）——规则返回也是文本对象，
+			// 比对走 text_eq，语义一致。
 			出 = append(出, sir.L(sir.A("expect"), sir.A(名), d.表达式(值)))
 			continue
 		}

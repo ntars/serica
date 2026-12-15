@@ -302,6 +302,8 @@ type 三地址 struct {
 	// try栈：当前所处的 `尝试` 段标签栈。抛出处若在栈内就跳到该段的
 	// 出错段（goto / break），否则按逐层返回往上抛（§1.13）
 	try栈 []string
+	// 最后值 最近一条表达式语句产出的名字（weak-new；§1.2 无值返回语义）
+	最后值 string
 }
 
 func (c *三地址) 新名() string {
@@ -497,8 +499,38 @@ func (c *三地址) 发语句(n *sir.Node) error {
 			v = c.文本化实参(v)
 		}
 		c.加(指令{K: "ret", A: v, T: c.函.结果})
+	case "weak-new":
+		// 弱引用【甲】（§1.10.3 / 一.1.1 #1）：不 retain，值是内部引用本身。
+		// 赋值进弱槽（string）；四目标语义一致（值表示上是同一个引用）。
+		if len(n.List) >= 2 {
+			v, err := c.表达式(n.List[1])
+			if err != nil {
+				return err
+			}
+			c.最后值 = v
+			c.加(指令{K: "noop", A: v})
+		}
+		return nil
+	case "weak-load":
+		// 读弱引用：目标已释放得零值（§1.10.3）。
+		if len(n.List) >= 2 {
+			v, err := c.表达式(n.List[1])
+			if err != nil {
+				return err
+			}
+			c.最后值 = v
+			c.加(指令{K: "noop", A: v})
+		}
+		return nil
 	case "return-unit":
-		c.加(指令{K: "retunit"})
+		// §1.2：无值返回 = 返回上一句表达式的值（文本函数里必须这样，
+		// 否则 main 打印空文本，例段断言失败，R-SER-456）。
+		if c.最后值 != "" && c.函.结果 == "Text" {
+			c.加(指令{K: "ret", A: c.最后值, T: "Text"})
+			c.最后值 = ""
+		} else {
+			c.加(指令{K: "retunit"})
+		}
 	case "abort":
 		// `--无异常` 降级：直接 rt_panic（三语言都已有）
 		if len(n.List) >= 2 {

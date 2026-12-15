@@ -17,7 +17,15 @@
 typedef struct {
     long len; /* 字符数（码点） */
     char *p;  /* UTF-8 字节，末尾补 0 */
+    long rc;  /* ARC 引用计数（一.1.1 #1）；0 = 已释放 */
 } SText;
+
+/* ARC 事件日志（一.1.1 #1 对偶验收）：SERICA_ARC_LOG=1 时输出 retain/release 序列。 */
+static long arc_log_on;
+static void arc_log(const char *k, long rc) {
+    if (!arc_log_on) return;
+    fprintf(stderr, "[ARC %s rc=%ld]\n", k, rc);
+}
 
 /* 通道（§1.11.5）：有界队列。llvm-ir 目标的并行段是顺序展开的（单线程），
    所以「阻塞」在这里不可观测；容量满时按需扩容而不是死等，正确程序里不会走到。 */
@@ -116,18 +124,85 @@ static long rune_off(const char *s, long i) {
 }
 
 SText *serica_text_from(const char *s) {
-    SText *t = (SText *)malloc(sizeof(SText));
+    static int inited;
+    if (!inited) { inited = 1; arc_log_on = (getenv("SERICA_ARC_LOG") != 0); }
+    SText *t = (SText *)calloc(1, sizeof(SText)); /* calloc 清零（含 rc，之后置 1） */
     size_t n = strlen(s);
     t->p = (char *)malloc(n + 1);
     memcpy(t->p, s, n + 1);
     t->len = rune_len(s);
+    t->rc = 1; /* 新分配持有一次引用 */
+    arc_log("alloc", t->rc);
     return t;
 }
+
 
 void serica_text_free(SText *t) {
     if (!t) return;
     free(t->p);
     free(t);
+}
+
+/* ARC 原语（一.1.1 #1）：retain/release 只改计数；归零才真正释放。
+   编译器在每条赋值/返回/作用域出口插 retain/release（retain 规则 1/3，release 规则 1/4）。
+   计数护栏：rc ≤ 0 的对象视为已释放，对它操作无副作用（重复释放安全化，
+   把发射器漏配对从 use-after-free 降级成生命周期违例）。 */
+
+SText *serica_retain(SText *t) {
+    if (!t) return t;
+    if (t->rc <= 0) {
+        arc_log("retain-stale", t->rc);
+        return t; /* 已释放：无副作用（重复释放安全化，一.1.1 #1 护栏） */
+    }
+    __sync_fetch_and_add(&t->rc, 1);
+    arc_log("retain", t->rc);
+    return t;
+}
+
+SText *serica_release(SText *t) {
+    if (!t) return t;
+    if (t->rc <= 0) return t; /* 已释放：无副作用 */
+    __sync_fetch_and_sub(&t->rc, 1);
+    arc_log("release", t->rc);
+    if (t->rc <= 0) {
+        /* 一.1.1 #1 计数护栏：对象进隔离区（不 free，保留 rc=0 标记）。
+           编译器按 ARC 注记配对 retain/release；发射器漏配对时，后续对同一
+           对象的 retain/release 命中 rc=0 直接返回，把 use-after-free 降级
+           成生命周期违例（隔离区上限 4096 个，超出才真 free，防泄漏）。 */
+        static SText *serica_grave[4096];
+        static long serica_grave_n;
+        if (serica_grave_n < 4096) {
+            serica_grave[serica_grave_n++] = t;
+            t->rc = 0;
+        } else {
+            serica_text_free(t);
+        }
+    }
+    return t;
+}
+
+/* 弱引用（§1.10.2 规则 5）：弱引用【甲】= 指向甲的弱槽；不增加引用计数。
+   读弱引用：目标已释放返回 null，否则返回目标并保留（调用方负责 retain）。 */
+typedef struct { SText *t; } SWRef;
+
+SWRef *serica_weak_new(SText *t) {
+    SWRef *w = (SWRef *)malloc(sizeof(SWRef));
+    w->t = t; /* 不 retain */
+    arc_log("weak", t ? t->rc : 0);
+    return w;
+}
+
+SText *serica_weak_load(SWRef *w) {
+    if (!w) return 0;
+    SText *t = w->t;
+    if (!t) return 0;
+    if (t->rc < 0) t->rc = 0; /* 护栏归一 */
+    return (t->rc > 0) ? t : 0; /* 不 retain：调用方要 retain */
+
+}
+
+void serica_weak_free(SWRef *w) {
+    if (w) free(w); /* 弱槽不持有目标，直接释放槽本体 */
 }
 
 long serica_text_len(SText *t) { return t ? t->len : 0; }
@@ -172,11 +247,13 @@ SText *serica_text_concat(SText *a, SText *b) {
     if (!a) return b;
     if (!b) return a;
     size_t la = strlen(a->p), lb = strlen(b->p);
-    SText *t = (SText *)malloc(sizeof(SText));
+    SText *t = (SText *)calloc(1, sizeof(SText));
     t->p = (char *)malloc(la + lb + 1);
     memcpy(t->p, a->p, la);
     memcpy(t->p + la, b->p, lb + 1);
     t->len = a->len + b->len;
+    t->rc = 1; /* ARC（一.1.1 #1）：新文本持有一次引用 */
+    arc_log("alloc", t->rc);
     return t;
 }
 
@@ -191,11 +268,12 @@ SText *serica_text_slice(SText *t, long start, long end) {
     if (b0 < 0) b0 = (long)strlen(t->p);
     if (b1 < 0) b1 = (long)strlen(t->p);
     long n = b1 - b0;
-    SText *r = (SText *)malloc(sizeof(SText));
+    SText *r = (SText *)calloc(1, sizeof(SText));
     r->p = (char *)malloc(n + 1);
     memcpy(r->p, t->p + b0, n);
     r->p[n] = 0;
     r->len = end - start;
+    r->rc = 1;
     return r;
 }
 
@@ -725,10 +803,11 @@ SText *serica_text_replace(SText *t, SText *old, SText *rep) {
         }
     }
     out[n] = 0;
-    SText *r = (SText *)malloc(sizeof(SText));
+    SText *r = (SText *)calloc(1, sizeof(SText));
     r->p = out;
     r->len = 0;
     for (size_t k = 0; k < n; k++) if (((unsigned char)out[k] & 0xC0) != 0x80) r->len++;
+    r->rc = 1;
     return r;
 }
 
