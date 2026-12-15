@@ -3034,9 +3034,20 @@ func 拆类型参数串(s string) (string, []string) {
 // 配型 按结构把形参类型串 `形` 与实参类型串 `实` 对齐，收集类型参数绑定。
 // 类型参数可能嵌在容器里（`(list jia_xing)`、`(dict Text jia_xing)`），
 // 必须递归配对，只查顶层会让环境全空（R-SER-266 / 268）。
+// 配型深度上限（R-SER-274 延续，一.1.1 #3）：防止恶意/错误嵌套类型串
+// 导致栈溢出。16 层足以覆盖所有合法 Serica 类型（最深 列表〈列表〈…整数〉〉×8）。
+const 配型深度上限 = 16
+
 func 配型(形, 实 string, 类型参数 map[string]bool, 环境 map[string]string) {
+	配型2(形, 实, 类型参数, 环境, 0)
+}
+
+func 配型2(形, 实 string, 类型参数 map[string]bool, 环境 map[string]string, 深度 int) {
 	形 = strings.TrimSpace(形)
 	实 = strings.TrimSpace(实)
+	if 深度 > 配型深度上限 {
+		return // 超出上限：不绑定，后续 E4020 报错
+	}
 	if 类型参数[形] {
 		if _, ok := 环境[形]; !ok {
 			环境[形] = 实
@@ -3049,7 +3060,7 @@ func 配型(形, 实 string, 类型参数 map[string]bool, 环境 map[string]str
 		return
 	}
 	for i := range 形参 {
-		配型(形参[i], 实参[i], 类型参数, 环境)
+		配型2(形参[i], 实参[i], 类型参数, 环境, 深度+1)
 	}
 }
 
