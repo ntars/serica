@@ -4088,16 +4088,29 @@ func (m *模块) 发主函数() error {
 			if 句.Atom == "" && len(句.List) >= 4 && 句.List[0].Atom == "let" {
 				名 := 句.List[1].Atom
 				if !参名[名] {
-					// 篇级全局：例里的赋值是输入，直接 store 进 @g_名
+					// 篇级全局：例里的赋值是输入，直接 store 进 @g_名（R-SER-457 修复）
 					if g, ok := m.全局[名]; ok {
 						式, err := c.发表达式(句.List[3])
 						if err != nil {
 							return err
 						}
 						槽 := m.槽类型(g.类型)
-						m.b.WriteString(c.出.String())
-						c.出.Reset()
-						m.b.WriteString(fmt.Sprintf("  store %s %s, %s* @g_%s\n", 槽, c.转(式, 槽), 槽, 名))
+						// ARC：文本全局先 load 旧值 release，再 store 新值
+						是文本全局 := 是文本型(g.类型) && 槽 == "i8*"
+						if 是文本全局 {
+							旧 := fmt.Sprintf("%%t%d", m.n)
+							m.n++
+							m.b.WriteString(fmt.Sprintf("  %s = load i8*, i8** @g_%s\n", 旧, 名))
+							m.b.WriteString(c.出.String())
+							c.出.Reset()
+							m.b.WriteString(fmt.Sprintf("  store i8* %s, i8** @g_%s\n", 式, 名))
+							m.b.WriteString(fmt.Sprintf("  call void @serica_release(i8* %s)\n", 旧))
+							c.模.有ARC调用 = true
+						} else {
+							m.b.WriteString(c.出.String())
+							c.出.Reset()
+							m.b.WriteString(fmt.Sprintf("  store %s %s, %s* @g_%s\n", 槽, c.转(式, 槽), 槽, 名))
+						}
 						continue
 					}
 				}
