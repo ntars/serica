@@ -1511,24 +1511,25 @@ func (c *上下文) 发set(n *sir.Node) error {
 		c.寄存器[新] = "i8*"
 		v = 新
 	}
-	c.写(fmt.Sprintf("  store %s %s, %s* %s\n", 变.类型, c.转(v, 变.类型), 变.类型, 变.槽))
-	// ARC（一.1.1 #1）：文本（i8*）赋值——释放槽旧值（规则 1 释放半）；
-	// 槽本身持有新值的一份（规则 1 持有半），值不再 retain。
-	// 弱引用槽不插（规则 5：弱引用不持有）；列表槽（list T）也不插——
-	// SList 布局与 SText 前 8 字节重叠（len/cap vs len/p），对列表指针调
-	// serica_release 会把 SList.cap 当 SText.p 去 free， corrupt 堆（×256 病灶）。
+	// 普通 store（无 ARC 时）；ARC 场景下 store 在 load 之后（见下方）
 	是弱槽 := strings.HasPrefix(变.言, "弱引用")
-	是列表 := strings.HasPrefix(变.言, "列表") || strings.HasPrefix(变.言, "(list")
-	插ARC := !是弱槽 && !是列表 && 变.类型 == "i8*" && c.寄存器[v] == "i8*"
+	是列表 := strings.HasPrefix(变.言, "列表") || strings.HasPrefix(变.言, "(list") ||
+		strings.HasPrefix(变.言, "List") || strings.Contains(变.言, "list")
+	是记录 := strings.HasPrefix(变.类型, "%")
+	是文本 := 是文本型(变.言)
+	插ARC := !是弱槽 && !是列表 && !是记录 && 是文本 && 变.类型 == "i8*" && c.寄存器[v] == "i8*"
 	if 插ARC {
+		// ARC（一.1.1 #1）：load 旧值→store 新值→release 旧值。
+		// 顺序必须是 load→store→release：load 放在 store 后面时 LLVM 会看到
+		// slot=null（全局变量初始值）从而删除 load+release。
 		旧 := fmt.Sprintf("%%t%d", c.模.n)
 		c.模.n++
 		c.写(fmt.Sprintf("  %s = load i8*, i8** %s\n", 旧, 变.槽))
+		c.写(fmt.Sprintf("  store i8* %s, i8** %s\n", c.转(v, 变.类型), 变.槽))
 		c.写(fmt.Sprintf("  call void @serica_release(i8* %s)\n", 旧))
-	}
-	// 同步 declare 标志：发set 插了 release 就必须有 declare（R-SER-455 兜底）
-	if 插ARC {
 		c.模.有ARC调用 = true
+	} else {
+		c.写(fmt.Sprintf("  store %s %s, %s* %s\n", 变.类型, c.转(v, 变.类型), 变.类型, 变.槽))
 	}
 	if err := c.异常检查(); err != nil {
 		return err
@@ -2930,11 +2931,8 @@ func (c *上下文) 发返回(s string) {
 			c.模.n++
 			c.写(fmt.Sprintf("  %s = call i8* @serica_retain(i8* %s)\n", 新, m[1]))
 			s = fmt.Sprintf("  ret i8* %s\n", 新)
+			c.模.有ARC调用 = true
 		}
-	}
-	// 同步 declare 标志
-	if 是文本返回 {
-		c.模.有ARC调用 = true
 	}
 	c.写(s)
 }
@@ -3419,32 +3417,88 @@ func (c *上下文) 发内置(实参 []*sir.Node, 参类型 []string, 函数, �
 }
 
 // 发一元内置 生成单参内置调用。
+// ARC 规则 2（一.1.1 #1）：内置返回文本（i8*）时 transfer 一份引用给调用方。
+// 调用方（set/concat/substr 等）按 transfer 语义消费，不再额外 retain。
+// 不 retain 会导致：内置返回 SText*(rc=1) → set 槽后 release 归零 → 进隔离区，
+// 第二次写同一槽 load 到 rc=0 的 stale 指针 → 后续 release 读 rc 字段 segfault。
 func (c *上下文) 发一元内置(实参 []*sir.Node, 参类型, 函数, 结果类型 string) (string, error) {
 	if len(实参) < 1 {
 		return "0", nil
 	}
-	return c.发内置(实参[:1], []string{参类型}, 函数, 结果类型)
+	v, err := c.发内置(实参[:1], []string{参类型}, 函数, 结果类型)
+	if err != nil {
+		return "", err
+	}
+	// 文本返回（i8*）→ retain 一份（transfer 语义）
+	if 结果类型 == "i8*" && strings.HasPrefix(v, "%t") {
+		新 := fmt.Sprintf("%%t%d", c.模.n)
+		c.模.n++
+		c.写(fmt.Sprintf("  %s = call i8* @serica_retain(i8* %s)\n", 新, v))
+		c.寄存器[新] = "i8*"
+		c.模.有ARC调用 = true
+		return 新, nil
+	}
+	return v, nil
 }
 
 // 发二元内置 生成双参内置调用。
+// ARC 规则 2：同 发一元内置——文本返回 retain 一份。
 func (c *上下文) 发二元内置(实参 []*sir.Node, 参类型, 函数, 结果类型 string) (string, error) {
 	if len(实参) < 2 {
 		return "0", nil
 	}
-	return c.发内置(实参[:2], []string{参类型, 参类型}, 函数, 结果类型)
+	v, err := c.发内置(实参[:2], []string{参类型, 参类型}, 函数, 结果类型)
+	if err != nil {
+		return "", err
+	}
+	if 结果类型 == "i8*" && strings.HasPrefix(v, "%t") {
+		新 := fmt.Sprintf("%%t%d", c.模.n)
+		c.模.n++
+		c.写(fmt.Sprintf("  %s = call i8* @serica_retain(i8* %s)\n", 新, v))
+		c.寄存器[新] = "i8*"
+		c.模.有ARC调用 = true
+		return 新, nil
+	}
+	return v, nil
 }
 
 // 发三元内置 生成三参内置调用。
+// 发三元内置 生成三参内置调用。ARC 规则 2：文本返回 retain 一份。
 func (c *上下文) 发三元内置(实参 []*sir.Node, 参类型, 函数, 结果类型 string) (string, error) {
 	if len(实参) < 3 {
 		return "0", nil
 	}
-	return c.发内置(实参[:3], []string{参类型, 参类型, 参类型}, 函数, 结果类型)
+	v, err := c.发内置(实参[:3], []string{参类型, 参类型, 参类型}, 函数, 结果类型)
+	if err != nil {
+		return "", err
+	}
+	if 结果类型 == "i8*" && strings.HasPrefix(v, "%t") {
+		新 := fmt.Sprintf("%%t%d", c.模.n)
+		c.模.n++
+		c.写(fmt.Sprintf("  %s = call i8* @serica_retain(i8* %s)\n", 新, v))
+		c.寄存器[新] = "i8*"
+		c.模.有ARC调用 = true
+		return 新, nil
+	}
+	return v, nil
 }
 
 // 发无参内置 生成不带实参的内置调用。
+// 发无参内置 生成不带实参的内置调用。ARC 规则 2：文本返回 retain 一份。
 func (c *上下文) 发无参内置(函数, 结果类型 string) (string, error) {
-	return c.发内置(nil, nil, 函数, 结果类型)
+	v, err := c.发内置(nil, nil, 函数, 结果类型)
+	if err != nil {
+		return "", err
+	}
+	if 结果类型 == "i8*" && strings.HasPrefix(v, "%t") {
+		新 := fmt.Sprintf("%%t%d", c.模.n)
+		c.模.n++
+		c.写(fmt.Sprintf("  %s = call i8* @serica_retain(i8* %s)\n", 新, v))
+		c.寄存器[新] = "i8*"
+		c.模.有ARC调用 = true
+		return 新, nil
+	}
+	return v, nil
 }
 
 // 发调用 处理内置集合操作、记录构造与普通函数调用。

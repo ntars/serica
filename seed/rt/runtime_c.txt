@@ -216,7 +216,9 @@ SText *serica_text_from_int(long v) {
 
 /* 真假→文本：Serica 的文本化输出「真」「假」（R-SER-435） */
 SText *serica_text_from_bool(long v) {
-    return serica_text_from(v ? "真" : "假");
+    SText *t = serica_text_from(v ? "真" : "假");
+    serica_retain(t); /* ARC 规则 2：transfer 语义 */
+    return t;
 }
 
 /* 字符【n】→ 单字符文本（UTF-8 编码，§1.8.1.1） */
@@ -240,7 +242,9 @@ SText *serica_text_from_char(long long v) {
         buf[n++] = (char)(0x80 | (u & 0x3F));
     }
     buf[n] = 0;
-    return serica_text_from(buf);
+    SText *t = serica_text_from(buf);
+    serica_retain(t); /* ARC 规则 2：transfer 语义 */
+    return t;
 }
 
 SText *serica_text_concat(SText *a, SText *b) {
@@ -254,6 +258,7 @@ SText *serica_text_concat(SText *a, SText *b) {
     t->len = a->len + b->len;
     t->rc = 1; /* ARC（一.1.1 #1）：新文本持有一次引用 */
     arc_log("alloc", t->rc);
+    serica_retain(t); /* ARC 规则 2：transfer 语义 */
     return t;
 }
 
@@ -274,6 +279,7 @@ SText *serica_text_slice(SText *t, long start, long end) {
     r->p[n] = 0;
     r->len = end - start;
     r->rc = 1;
+    serica_retain(r); /* ARC 规则 2：transfer 语义 */
     return r;
 }
 
@@ -876,6 +882,10 @@ SText *serica_read_text(SText *path) {
     fclose(f);
     SText *t = serica_text_from(buf);
     free(buf);
+    /* ARC 规则 2（一.1.1 #1）：transfer 语义——持有者（槽/接收者）负责第一次引用。
+       不 retain 会导致：set 槽后 release 归零 → 进隔离区，后续 load+release 读
+       rc 字段 segfault。retain 后 rc=2，set 槽的 release 使 rc=1，槽持有合法引用。 */
+    serica_retain(t);
     return t;
 }
 
@@ -888,13 +898,17 @@ void serica_write_text(SText *path, SText *t) {
 }
 
 SText *serica_read_arg(long i) {
-    if (i < 0 || i >= serica_argc) return serica_text_from("");
-    return serica_text_from(serica_argv[i]);
+    if (i < 0 || i >= serica_argc) { SText *t = serica_text_from(""); serica_retain(t); return t; }
+    SText *t = serica_text_from(serica_argv[i]);
+    serica_retain(t); /* ARC 规则 2：transfer 语义 */
+    return t;
 }
 
 SText *serica_read_env(SText *k) {
     const char *v = getenv(k && k->p ? k->p : "");
-    return serica_text_from(v ? v : "");
+    SText *t = serica_text_from(v ? v : "");
+    serica_retain(t); /* ARC 规则 2：transfer 语义 */
+    return t;
 }
 
 /* 子进程句柄表：用 popen 拿管道，pclose 时取退出码。 */
