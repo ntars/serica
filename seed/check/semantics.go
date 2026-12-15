@@ -13,7 +13,14 @@ import (
 
 // Semantics 跑语义层检查：索引基数、常量除零、文章层越界、共享可变状态、函数写篇级名。
 func Semantics(art *parse.Article) []Error {
-	s := &语义检查{篇名: map[string]bool{}, 篇级: map[string]bool{}, 局部: map[string]bool{}}
+	s := &语义检查{篇名: map[string]bool{}, 篇级: map[string]bool{}, 局部: map[string]bool{}, 局部豁免: map[string]bool{}}
+	for _, sec := range art.Sections {
+		if fs, ok := sec.(*parse.FunctionSection); ok {
+			for _, l := range fs.Locals {
+				s.局部豁免[l.Name] = true
+			}
+		}
+	}
 	s.收集(art)
 	s.检查(art)
 	// 同一条消息只保留一次：AST 无位置，重复消息对使用者无信息量。
@@ -30,8 +37,9 @@ func Semantics(art *parse.Article) []Error {
 }
 
 type 语义检查 struct {
-	篇名  map[string]bool
-	篇级  map[string]bool // 输入 / 设定 / 导出 声明的可写篇级名
+	篇名     map[string]bool
+	篇级     map[string]bool // 输入 / 设定 / 导出 声明的可写篇级名
+	局部豁免 map[string]bool // 「局部〈T〉名、…」声明过的名字（D-0011），豁免 E5005/E5006
 	在函数 bool
 	系统层 bool
 	错误  []Error
@@ -108,8 +116,13 @@ func (s *语义检查) 检查(art *parse.Article) {
 			for _, p := range v.Params {
 				s.查类型引用(p.TypeRef)
 			}
+			for _, l := range v.Locals {
+				s.查类型引用(l.TypeRef)
+			}
+			// D-0011：Locals（「局部〈T〉…」）与 Params 一起进「局部」——
+			// 函数体内写它们是显式声明过的，E5005 豁免。
 			s.在函数 = true
-			加了 := s.进函数(v.Params)
+			加了 := s.进函数(append(append([]parse.FuncParam{}, v.Params...), v.Locals...))
 			s.扫体(v.Body)
 			s.出函数(加了)
 			s.在函数 = false
@@ -200,7 +213,7 @@ func (s *语义检查) 扫句(st parse.Statement) {
 		if a, ok := v.Value.(*parse.AtomicExpr); ok && a.Name == v.Target {
 			s.报("原子操作「%s」返回旧值，不得写回同一个名字：这会把旧值覆盖回去，净效果为零；要自增请用语句形态「原子加：%s、n。」（§1.11.6）", a.Op, v.Target)
 		}
-		if s.在函数 && s.篇级[v.Target] && !s.局部[v.Target] {
+		if s.在函数 && s.篇级[v.Target] && !s.局部[v.Target] && !s.局部豁免[v.Target] {
 			s.报("函数体不得写篇级名「%s」；需要改变篇级状态时改为返回并在「规则：」里赋值（§1.20 反例 19）", v.Target)
 		}
 		s.扫表达式(v.Index)
@@ -394,7 +407,7 @@ func (s *语义检查) 扫表达式(e parse.Expr) {
 		// §1.16 硬规则 6：普通函数是纯的——「不读篇级可变名、不写篇级名」。
 		// 写的那半在 扫句 里（E5005），读的这半一直缺（R-SER-205）。
 		// 设 `设定：` 声明的是可变名；`常数：`、参数、局部名不受限。
-		if s.在函数 && s.篇级[v.Name] && !s.局部[v.Name] && !s.系统层 {
+		if s.在函数 && s.篇级[v.Name] && !s.局部[v.Name] && !s.系统层 && !s.局部豁免[v.Name] {
 			s.报("函数体不得读篇级可变名「%s」；共享状态须显式传参，或用锁保护后经「系统：」段访问（§1.16 规则 6）", v.Name)
 		}
 		// §1.6.5：并行段内不得读写段外可变量，只可读「常数：」与参数。

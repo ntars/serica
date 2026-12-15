@@ -74,13 +74,14 @@ type 名表 struct {
 	篇级  map[string]bool
 	导出项 []string        // `导出：` 段列出的名字（§1.9.4 校验用）
 	字段  map[string]bool // 全篇记录字段名的并集（字段不存在 → E3009）
+	局部豁免 map[string]bool // 「局部〈T〉名、…」声明过的名字（D-0011），豁免遮蔽/E5005
 	有导入 bool
 	错误  []Error
 	行   int // 当前语句起始行（诊断三行用，§9.3）
 	列   int
 }
 
-func 新名表() *名表 { return &名表{篇级: map[string]bool{}, 字段: map[string]bool{}} }
+func 新名表() *名表 { return &名表{篇级: map[string]bool{}, 字段: map[string]bool{}, 局部豁免: map[string]bool{}} }
 
 func (t *名表) 报(格式 string, 参数 ...any) {
 	t.错误 = append(t.错误, Error{Line: t.行, Column: t.列, Message: fmt.Sprintf(格式, 参数...)})
@@ -89,6 +90,15 @@ func (t *名表) 报(格式 string, 参数 ...any) {
 // Names 做两遍名字解析：先收集全篇篇级名，再逐段检查引用（§1.9.5）。
 func Names(art *parse.Article) []Error {
 	t := 新名表()
+	// D-0011 第一遍：「局部〈T〉…」豁免表先于篇级收集建好，否则第二遍
+	// 收集参数 时篇级表还没建成，豁免不生效。
+	for _, sec := range art.Sections {
+		if fs, ok := sec.(*parse.FunctionSection); ok {
+			for _, l := range fs.Locals {
+				t.局部豁免[l.Name] = true
+			}
+		}
+	}
 	t.收集(art)
 	t.检查导出项()
 	t.检查(art)
@@ -231,7 +241,7 @@ func (t *名表) 收集参数(段名 string, 参数 []parse.FuncParam) {
 		if 是保留名(p.Name) {
 			t.报("标识符不得使用内置名「%s」：内置名不能作名字（§1.9.6 / E3006）", p.Name)
 		}
-		if t.篇级[p.Name] {
+		if t.篇级[p.Name] && !t.局部豁免[p.Name] {
 			t.报("禁止遮蔽：参数「%s」与篇级名同名（§1.9.2 遮蔽）", p.Name)
 		}
 	}
@@ -273,6 +283,8 @@ func (t *名表) 检查(art *parse.Article) {
 func (t *名表) 检查段(sec parse.Section) {
 	switch s := sec.(type) {
 	case *parse.FunctionSection:
+		// 仅正式参数进「局部」集合；Locals（「局部〈T〉…」）不遮蔽篇级名，
+		// 写/读它们本来就是显式允许访问共享状态（D-0011）。
 		t.检查体(s.Name, s.Params, s.Body)
 	case *parse.GenericSection:
 		t.检查体(s.Name, s.Params, s.Body)
@@ -342,6 +354,10 @@ func (t *名表) 检查体(段名 string, 参数 []parse.FuncParam, 体 []parse.
 	局部 := map[string]bool{}
 	for _, p := range 参数 {
 		局部[p.Name] = true
+	}
+	// D-0011：「局部〈T〉…」声明过的名字对函数体可见（写/读都不报「名字未定义」）
+	for 名 := range t.局部豁免 {
+		局部[名] = true
 	}
 	for _, st := range 体 {
 		t.检查语句(st, 局部, 参数, 段名)

@@ -208,8 +208,18 @@ type FunctionSection struct {
 	Name       string // 函数：
 	Params     []FuncParam
 	ResultType string // 结果类型（可选）
+	Locals     []FuncParam // 局部〈T〉甲、乙（§1.5.6 扩展，D-0011）
 	Body       []Statement
 }
+
+// LocalDeclStmt 函数体内「局部〈T〉名、名…」声明句（D-0011）。
+// 空操作：类型与名字在函数头「，局部〈T〉…」已登记，句内声明只为满足
+// 转换产物里「正文前集中声明」的书写习惯（§1.20 风格）。
+type LocalDeclStmt struct {
+	Span
+}
+
+func (s *LocalDeclStmt) StmtKind() string { return "local-decl" }
 
 func (s *FunctionSection) SectionKind() string { return "函数" }
 

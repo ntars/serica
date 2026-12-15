@@ -894,16 +894,30 @@ func (m *模块) 扫函数ARC(f *函数) {
 				名 := n.List[1].Atom
 				if 名 != "" {
 					if v, ok := m.暂变(f, 名); ok && v == "i8*" {
-						需要ARC = true
+						// 只有真正的文本槽才插 ARC；列表/指针/弱引用/通道不插
+						_, 是全局 := m.全局[名]
+						var 型 string
+						if 是全局 {
+							型 = m.全局[名].类型
+						} else {
+							for _, p := range f.参数 {
+								if p.名 == 名 {
+									型 = p.类型
+									break
+								}
+							}
+						}
+						if 是文本型(型) {
+							需要ARC = true
+						}
 					}
-				} else if len(n.List) > 1 && n.List[1].Atom == "" {
-					// 复合目标（字段/下标）：可能是文本列表槽
-					需要ARC = true
 				}
+				// 复合目标（字段/下标）：不再无条件插 ARC——
+				// 列表槽是 i8* 但 SList 布局 ≠ SText，release 会 corrupt 堆。
 			}
 		case "return":
-			// 文本返回（函数结果 i8* 或 Text）
-			if f.结果 == "Text" {
+			// 文本返回（函数结果 Text）才 retain；列表返回不 retain
+			if 是文本型(f.结果) {
 				需要ARC = true
 			}
 		}
@@ -931,6 +945,20 @@ func (m *模块) 暂变(f *函数, 名 string) (string, bool) {
 		return m.槽类型(g.类型), true
 	}
 	return "", false
+}
+
+// 是文本型 判断一个 Serica 类型名是不是真正的文本（Text）——ARC 只对它生效。
+// 列表（list T）/指针/弱引用/通道也是 i8* 但布局不同，对它们插 retain/release
+// 会 corrupt 堆（SList.cap@8 被当 SText.p 去 free → ×256 病灶）。
+func 是文本型(t string) bool {
+	t = strings.TrimSpace(t)
+	if t == "Text" || t == "文本" {
+		return true
+	}
+	if strings.HasPrefix(t, "(Text") || strings.HasPrefix(t, "(text") {
+		return true
+	}
+	return false
 }
 
 func (m *模块) 发函数(f *函数, 环境 map[string]string, 实例名 string) (string, error) {
@@ -1486,13 +1514,21 @@ func (c *上下文) 发set(n *sir.Node) error {
 	c.写(fmt.Sprintf("  store %s %s, %s* %s\n", 变.类型, c.转(v, 变.类型), 变.类型, 变.槽))
 	// ARC（一.1.1 #1）：文本（i8*）赋值——释放槽旧值（规则 1 释放半）；
 	// 槽本身持有新值的一份（规则 1 持有半），值不再 retain。
-	// 弱引用槽不插（规则 5：弱引用不持有）——弱槽里装的是弱槽包装，不是引用本身。
+	// 弱引用槽不插（规则 5：弱引用不持有）；列表槽（list T）也不插——
+	// SList 布局与 SText 前 8 字节重叠（len/cap vs len/p），对列表指针调
+	// serica_release 会把 SList.cap 当 SText.p 去 free， corrupt 堆（×256 病灶）。
 	是弱槽 := strings.HasPrefix(变.言, "弱引用")
-	if !是弱槽 && 变.类型 == "i8*" && c.寄存器[v] == "i8*" {
+	是列表 := strings.HasPrefix(变.言, "列表") || strings.HasPrefix(变.言, "(list")
+	插ARC := !是弱槽 && !是列表 && 变.类型 == "i8*" && c.寄存器[v] == "i8*"
+	if 插ARC {
 		旧 := fmt.Sprintf("%%t%d", c.模.n)
 		c.模.n++
 		c.写(fmt.Sprintf("  %s = load i8*, i8** %s\n", 旧, 变.槽))
 		c.写(fmt.Sprintf("  call void @serica_release(i8* %s)\n", 旧))
+	}
+	// 同步 declare 标志：发set 插了 release 就必须有 declare（R-SER-455 兜底）
+	if 插ARC {
+		c.模.有ARC调用 = true
 	}
 	if err := c.异常检查(); err != nil {
 		return err
@@ -2885,8 +2921,9 @@ func (c *上下文) 发返回(s string) {
 		c.写("  call void @serica_pop_clean()\n")
 	}
 	// ARC 规则 3：文本返回值 transfer——ret 前 retain 一份给调用方（一.1.1 #1）。
-	// 返回值可能是寄存器（%tN）、常量指针（@.sN 类）或 null；null 不动作。
-	是文本返回 := c.返回型 == "i8*" || (c.返回型 == "" && c.函.结果 == "Text")
+	// 仅对真正的文本（Text）返回值生效；列表（list T）也是 i8* 但布局不同，
+	// 对列表指针 retain 会把 SList.cap 当引用计数加， corrupt 堆。
+	是文本返回 := c.返回型 == "i8*" && 是文本型(c.函.结果)
 	if 是文本返回 {
 		if m := 文本返回模式.FindStringSubmatch(s); m != nil && m[1] != "null" {
 			新 := fmt.Sprintf("%%t%d", c.模.n)
@@ -2894,6 +2931,10 @@ func (c *上下文) 发返回(s string) {
 			c.写(fmt.Sprintf("  %s = call i8* @serica_retain(i8* %s)\n", 新, m[1]))
 			s = fmt.Sprintf("  ret i8* %s\n", 新)
 		}
+	}
+	// 同步 declare 标志
+	if 是文本返回 {
+		c.模.有ARC调用 = true
 	}
 	c.写(s)
 }
@@ -3217,9 +3258,15 @@ func (c *上下文) 发下标(n *sir.Node) (string, error) {
 			c.写(fmt.Sprintf("  %s = call i8* @serica_rget(i8* %s, i64 %s)\n", 值, 表, idx))
 			c.寄存器[值] = "i8*"
 			return 值, nil
+		case "Int64":
+			c.写(fmt.Sprintf("  %s = call i64 @serica_list_get(i8* %s, i64 %s)\n", 值, 表, idx))
+			c.寄存器[值] = "i64"
+			return 值, nil
 		}
 	}
+	// 兜底：表型解析失败（如转换产物里类型名未注册），按 Int64 处理
 	c.写(fmt.Sprintf("  %s = call i64 @serica_list_get(i8* %s, i64 %s)\n", 值, 表, idx))
+	c.寄存器[值] = "i64"
 	return 值, nil
 }
 

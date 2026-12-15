@@ -886,7 +886,8 @@ func (p *Parser) parseExternal() Section {
 		return s
 	}
 	s.Name = p.next().Literal
-	p.parseFuncHeader(&s.Params, &s.ResultType)
+	var 空 []FuncParam
+	p.parseFuncHeader(&s.Params, &s.ResultType, &空)
 	return s
 }
 
@@ -971,7 +972,9 @@ func (p *Parser) parseFunction() Section {
 	} else {
 		p.errorAt(p.current(), "函数段缺少函数名：须写「函数：名，参数为…」（§1.5.6）")
 	}
-	p.parseFuncHeader(&s.Params, &s.ResultType)
+	var 局部 []FuncParam
+	p.parseFuncHeader(&s.Params, &s.ResultType, &局部)
+	s.Locals = 局部
 	s.Body = p.parseContainer("函数")
 	return s
 }
@@ -1011,13 +1014,15 @@ func (p *Parser) parseGeneric() Section {
 	if p.at(lex.TOK_标识符) {
 		s.Name = p.next().Literal
 	}
-	p.parseFuncHeader(&s.Params, &s.ResultType)
+	var 空 []FuncParam
+	p.parseFuncHeader(&s.Params, &s.ResultType, &空)
 	s.Body = p.parseContainer("通用")
 	return s
 }
 
-// parseFuncHeader 解析「，参数为甲〈T〉、乙〈T〉，结果为T。」
-func (p *Parser) parseFuncHeader(params *[]FuncParam, result *string) {
+// parseFuncHeader 解析「，参数为甲〈T〉、乙〈T〉，结果为T，局部〈T〉丙、丁。」
+// 局部（§1.5.6 扩展，D-0011）：函数形参之外显式声明的篇级名，函数体内允许读写它们。
+func (p *Parser) parseFuncHeader(params *[]FuncParam, result *string, 局部 *[]FuncParam) {
 	p.eat(lex.TOK_逗号)
 	if p.eat(lex.TOK_参数为) {
 		for {
@@ -1047,6 +1052,36 @@ func (p *Parser) parseFuncHeader(params *[]FuncParam, result *string) {
 	p.eat(lex.TOK_逗号)
 	if p.eat(lex.TOK_结果为) {
 		*result = p.parseTypeRef()
+	}
+	// 局部〈T〉甲、乙：可选条款，允许写多个。组内名字用顿号分隔；下一个「局部〈」
+	// 用逗号分隔，直到句号为止（§1.5.6 扩展，D-0011）。
+	for {
+		if p.at(lex.TOK_逗号) {
+			p.next()
+		} else if p.at(lex.TOK_顿号) {
+			p.next()
+		} else {
+			break
+		}
+		if p.at(lex.TOK_标识符) && p.current().Literal == "局部" && p.peek(1).Type == lex.TOK_尖括号开 {
+			p.next()
+			型 := p.parseTypeRef()
+			for {
+				if !p.at(lex.TOK_标识符) {
+					break
+				}
+				tok := p.next()
+				*局部 = append(*局部, FuncParam{Name: tok.Literal, TypeRef: 型})
+				if p.eat(lex.TOK_顿号) {
+					// 组内还有名字，继续；若下一个不是标识符由后续校验报错
+					continue
+				}
+				break
+			}
+			continue
+		}
+		// 不是「局部〈」开头的条款：无法回退，让 expect(句号) 报
+		break
 	}
 	p.expect(lex.TOK_句号, "句号")
 }
@@ -1319,6 +1354,23 @@ func (p *Parser) parseStatement() (Statement, bool) {
 		}
 		return &ChannelStmt{Op: "接收", Ch: ch}, true
 	case lex.TOK_标识符:
+		// D-0011：「局部〈T〉名、名…」函数体内声明语句（空操作，类型在函数头已记）
+		if t.Literal == "局部" && p.peek(1).Type == lex.TOK_尖括号开 {
+			p.next() // 局部
+			p.next() // 〈
+			for !p.at(lex.TOK_尖括号闭) && !p.at(lex.TOK_EOF) {
+				p.next()
+			}
+			if !p.expect(lex.TOK_尖括号闭, "〉") {
+				p.skipToSentenceEnd()
+				return nil, false
+			}
+			for !p.at(lex.TOK_句号) && !p.at(lex.TOK_EOF) {
+				p.next()
+			}
+			p.stmtEnd()
+			return &LocalDeclStmt{Span: Span{Line: t.Line, Column: t.Column}}, true
+		}
 		return p.parseIdentStmt()
 	case lex.TOK_数字, lex.TOK_文本字面量:
 		p.errorAt(t, "语句不能以「%s」开头：标识符不得以数字开头（§1.4.3）", t.Literal)
