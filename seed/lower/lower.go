@@ -146,6 +146,15 @@ func Lower(art *parse.Article) *sir.Node {
 			d.变量[项.名] = 项.型
 		}
 	}
+	// 协程段就地标注的名字同样提升成全局（一.1.1 #6，同并行段的理由）
+	协程全局 := map[string]string{}
+	收集协程全局(art.Sections, &协程全局)
+	for 名, 型 := range 协程全局 {
+		d.全局变[名] = true
+		if _, ok := d.变量[名]; !ok {
+			d.变量[名] = 型
+		}
+	}
 	模块 := []*sir.Node{
 		sir.A("module"), sir.A("serica-v1"),
 		sir.L(sir.A("version"), sir.A("0.1.0")),
@@ -156,6 +165,10 @@ func Lower(art *parse.Article) *sir.Node {
 	// 段序上它们不必落在 `并行：` 附近——global 是模块级声明，位置不影响语义。
 	for _, 项 := range d.并行全局 {
 		模块 = append(模块, sir.L(sir.A("global"), sir.A(d.名(项.名)), d.类型名(项.型)))
+	}
+	// 协程段就地标注：模块级 global 声明（同并行段，顺序无关但放一起好读）
+	for 名, 型 := range 协程全局 {
+		模块 = append(模块, sir.L(sir.A("global"), sir.A(d.名(名)), d.类型名(型)))
 	}
 
 	// 第一遍：登记类型名，让字段与参数能引用
@@ -232,11 +245,24 @@ func Lower(art *parse.Article) *sir.Node {
 				模块 = append(模块, sir.L(sir.A("global"), sir.A(d.名(v.Name)), sir.A("Int64")))
 			}
 		case *parse.CoroutineSection:
-			// 协程段（一.1.1 #6）：段名登记成全局整数占位，
-			// 段体内的让出语句由后端按协程语义发射。
-			if v.Name != "" {
-				模块 = append(模块, sir.L(sir.A("global"), sir.A(d.名(v.Name)), sir.A("Int64")))
+			// 协程段（一.1.1 #6 M:N 协程）：降成 coro 子句，段体在协程里执行。
+			// 系统段与规则段共享篇级作用域（与 asm 子句同款处理，D-0006/一.1.4）。
+			篇级 := 作用域{}
+			for _, s2 := range art.Sections {
+				switch t2 := s2.(type) {
+				case *parse.SetSection:
+					for _, e := range t2.Entries {
+						篇级[e.Name] = true
+					}
+				case *parse.InputSection:
+					for _, p := range t2.Params {
+						篇级[p.Name] = true
+					}
+				}
 			}
+			模块 = append(模块, sir.L(
+				sir.A("coro"),
+				sir.L(append([]*sir.Node{sir.A("body")}, d.语句组在(v.Body, 篇级)...)...)))
 		case *parse.ChannelSection:
 			// 通道是有界队列（§1.11.5）：容量 0 是同步通道，满/空都阻塞。
 			// 元素类型由首次发送推断，这里先按 Int64 起底，后端按 chan-decl 生成真队列。
@@ -727,6 +753,24 @@ type 并行全局项 struct {
 }
 
 // 收集并行全局 递归找所有 `并行：` 段里带类型标注的赋值目标。
+// 收集协程全局 把 `协程：` 段体内就地标注的名字提升成全局（一.1.1 #6）。
+// 理由与并行段相同：段体被提升成独立函数，就地 let 的变量函数外读不到。
+func 收集协程全局(sections []parse.Section, 出 *map[string]string) {
+	for _, s := range sections {
+		c, ok := s.(*parse.CoroutineSection)
+		if !ok {
+			continue
+		}
+		for _, st := range c.Body {
+			a, ok := st.(*parse.AssignStmt)
+			if !ok || a.Type == "" || a.Field != "" || a.Index != nil {
+				continue
+			}
+			(*出)[a.Target] = a.Type
+		}
+	}
+}
+
 func 收集并行全局(sections []parse.Section, 出 *[]并行全局项) {
 	已见 := map[string]bool{}
 	var 扫体 func([]parse.Statement)
@@ -978,6 +1022,9 @@ func (d *降级) 语句(st parse.Statement, 已定义 作用域) []*sir.Node {
 			项 = append(项, d.表达式(a))
 		}
 		return []*sir.Node{sir.L(项...)}
+	case *parse.YieldStmt:
+		// M:N 协程让出：降成 yield 指令，后端挂到协程切换点（一.1.1 #6）
+		return []*sir.Node{sir.L(sir.A("yield"))}
 	case *parse.LockStmt:
 		return []*sir.Node{sir.L(sir.A("lock"), sir.A(d.名(v.Name)))}
 	case *parse.UnlockStmt:

@@ -36,8 +36,18 @@ type 模块 struct {
 	串序   []string
 	已用块名 map[string]bool
 	通道   []通道字段 // `通道：` 声明（§1.11.5）
+	有协程 bool          // 是否有任何 `协程：` 段（头() 里决定是否 declare 调度器）
+	协程段 []协程段项 // `协程：` 段（一.1.1 #6 M:N 协程）：名 + 段体
 	b    strings.Builder
 	n    int
+}
+
+// 协程段项 是一个 `协程：` 段的发射记录：段体 + 恢复分支链（自底向上拼）。
+type 协程段项 struct {
+	名    string
+	体    *sir.Node
+	恢复  *sir.Node // 让出后回到的块（外层协程的恢复或主函数）
+	有让出 bool
 }
 
 type 字段 struct {
@@ -189,6 +199,14 @@ entry:
 		}
 		m.b.WriteString(文本)
 	}
+	// M:N 协程段（一.1.1 #6）：每个协程段体发成独立 void 函数
+	for i := range m.协程段 {
+		文本, err := m.发协程函数(&m.协程段[i])
+		if err != nil {
+			return "", fmt.Errorf("协程 %s：%w", m.协程段[i].名, err)
+		}
+		m.b.WriteString(文本)
+	}
 	// 泛型不预发默认体：每份实例由调用点实参类型决定（真单态化，§1.13.3）
 	for len(m.待实例) > 0 {
 		求 := m.待实例[0]
@@ -332,9 +350,30 @@ func (m *模块) 收集(root *sir.Node) error {
 			if 体 != nil {
 				m.例子 = append(m.例子, 体.List[1:])
 			}
+		case "coro":
+			// M:N 协程段（一.1.1 #6）：段体降成独立函数，main 里投递。
+			// (coro (body ...))：body 是第一个子句，段体语句是它的子节点。
+			if len(子.List) >= 2 {
+				if b := 子.List[1]; b.Atom == "" && len(b.List) > 0 && b.List[0].Atom == "body" {
+					m.协程段 = append(m.协程段, 协程段项{名: "coro" + fmt.Sprintf("%d", len(m.协程段)), 体: b})
+					m.有协程 = true
+				}
+			}
 		}
 	}
 	return nil
+}
+
+// 发协程函数 把一个协程段体包成 void 函数（协程上下文是运行时全局，不需要参数）。
+// 段体里的 let 照常分配槽位；yield 调用返回后从恢复块继续。
+func (m *模块) 发协程函数(段 *协程段项) (string, error) {
+	// 段体是 (body stmt...) 节点；包成 void 函数由协程调度器驱动。
+	函 := &函数{名: 段.名 + "_fn", 参数: nil, 结果: "Unit", 体: 段.体}
+	文本, err := m.发函数(函, nil, "")
+	if err != nil {
+		return "", err
+	}
+	return 文本, nil
 }
 
 func 读函数(n *sir.Node) (*函数, error) {
@@ -520,6 +559,12 @@ func (m *模块) 头() {
 	m.b.WriteString("declare void @serica_chan_sendp(i8*, i8*)\n")
 	m.b.WriteString("declare i8* @serica_chan_recvp(i8*)\n")
 	m.b.WriteString("declare i32 @pthread_join(i8*, i8**)\n")
+	// M:N 协程（一.1.1 #6）：调度器 + 让出。Sema 由 main 建立；协程体是独立函数。
+	// 只要模块里出现协程段就 declare（main 或协程函数都用到），clang 需要声明在前。
+	m.b.WriteString("declare void @serica_coro_init(i64)\n")
+	m.b.WriteString("declare void @serica_coro_run(i64, i8*)\n")
+	m.b.WriteString("declare void @serica_yield(i8*)\n")
+	m.b.WriteString("declare void @serica_coro_wait()\n")
 	// 任务函数不发 declare：本机 clang 对「declare + define 同名」直接报
 	// invalid redefinition（见 docs/parallel.md「llvm-ir 为什么仍是串行」）
 	m.b.WriteString("declare i32 @putchar(i32)\n")
@@ -816,7 +861,9 @@ func (m *模块) 发函数(f *函数, 环境 map[string]string, 实例名 string
 	c.写("entry:\n")
 	// 调用栈帧（§1.12.1）：未捕获的抛出要打印文本 + 调用栈。
 	// 帧字符串走 .sN 常量池，和已有的消息常量同一套机制。
-	if 名 != "main" && !strings.HasPrefix(名, "serica_") {
+	// 协程函数（`_fn` 后缀）不压帧：异常帧管理在协程上下文里是危险的
+	//（让出点跨线程恢复），且协程段是程序入口之一（R-SER-454）。
+	if 名 != "main" && !strings.HasPrefix(名, "serica_") && !strings.HasSuffix(名, "_fn") {
 		标签 := m.新串(名)
 		长 := len(名) + 1
 		c.写(fmt.Sprintf("  call void @serica_push_frame(i8* getelementptr inbounds ([%d x i8], [%d x i8]* %s, i64 0, i64 0))\n", 长, 长, 标签))
@@ -1068,6 +1115,15 @@ func (c *上下文) 发语句(n *sir.Node) error {
 		return c.发try(n)
 	case "parallel":
 		return c.发并行(n)
+	case "yield":
+		// M:N 协程让出（一.1.1 #6）：切到调度器，恢复时从下一块继续。
+		当前 := c.当前
+		恢复 := c.模.新块()
+		c.写(fmt.Sprintf("  call void @serica_yield(i8* null)\n"))
+		c.写(fmt.Sprintf("  br label %%%s\n", 恢复))
+		c.写(恢复 + ":\n")
+		c.当前 = 当前
+		return nil
 	case "lock", "unlock":
 		// §1.11.4：链到 runtime 的原子自旋锁（IR 里的自旋需要基本块，没法内联成一条）
 		if len(n.List) < 2 {
@@ -2649,7 +2705,10 @@ func (c *上下文) 发二元(n *sir.Node) (string, error) {
 // 发返回 写一条 ret，先弹调用栈帧（§1.12.1）。异常返回也走这里：
 // 正常返回时标志为 0 才真的弹，抛出后返回的函数要把帧留在栈上供 fatal 打印。
 func (c *上下文) 发返回(s string) {
-	c.写("  call void @serica_pop_clean()\n")
+	// 协程函数（`_fn` 后缀）不弹帧：让出点跨线程恢复，帧管理不适用（R-SER-454）
+	if !strings.HasSuffix(c.函.名, "_fn") {
+		c.写("  call void @serica_pop_clean()\n")
+	}
 	c.写(s)
 }
 
@@ -3599,9 +3658,55 @@ func (m *模块) 有例段断言() bool {
 
 // 发主函数 按例段生成可执行入口：逐例调用规则并打印结果。
 func (m *模块) 发主函数() error {
+	if _, ok := m.函数["rule"]; !ok && !m.有协程 {
+		return fmt.Errorf("模块里没有规则函数 rule")
+	}
 	规则, ok := m.函数["rule"]
 	if !ok {
-		return fmt.Errorf("模块里没有规则函数 rule")
+		// 无规则段的程序（如 `协程：`/`系统：` 段驱动）：仍要发 main（R-SER-454）。
+		m.b.WriteString("define i32 @main(i32 %argc, i8** %argv) {\n")
+		m.b.WriteString("entry:\n")
+		m.b.WriteString("  call void @serica_init_args(i32 %argc, i8** %argv)\n")
+		if m.有协程 {
+			m.b.WriteString("  call void @serica_coro_init(i64 4)\n")
+			for i := range m.协程段 {
+				m.b.WriteString(fmt.Sprintf("  call void @serica_coro_run(i64 %d, i8* bitcast (void ()* @%s_fn to i8*))\n", i, m.协程段[i].名))
+			}
+			m.b.WriteString("  call void @serica_coro_wait()\n")
+		}
+		for _, 名 := range m.输出名 {
+			g, ok2 := m.全局[名]
+			if !ok2 {
+				continue
+			}
+			槽 := m.槽类型(g.类型)
+			t := fmt.Sprintf("%%t%d", m.n)
+			m.n++
+			switch {
+			case 槽 == "i8*":
+				m.b.WriteString(fmt.Sprintf("  %s = load i8*, i8** @g_%s\n", t, 名))
+				m.b.WriteString(fmt.Sprintf("  call void @serica_text_print(i8* %s)\n", t))
+			case 槽 == "i1":
+				m.b.WriteString(fmt.Sprintf("  %s = load i1, i1* @g_%s\n", t, 名))
+				z := fmt.Sprintf("%%z%d", m.n)
+				m.n++
+				m.b.WriteString(fmt.Sprintf("  %s = zext i1 %s to i64\n", z, t))
+				格式 := m.新串("%d\n")
+				指针 := fmt.Sprintf("%%p%d", m.n)
+				m.n++
+				m.b.WriteString(fmt.Sprintf("  %s = getelementptr inbounds [3 x i8], [3 x i8]* %s, i64 0, i64 0)\n", 指针, 格式))
+				m.b.WriteString(fmt.Sprintf("  call i32 (i8*, ...) @printf(i8* %s, i64 %s)\n", 指针, z))
+			default:
+				m.b.WriteString(fmt.Sprintf("  %s = load %s, %s* @g_%s\n", t, 槽, 槽, 名))
+				格式 := m.新串("%lld\n")
+				指针 := fmt.Sprintf("%%p%d", m.n)
+				m.n++
+				m.b.WriteString(fmt.Sprintf("  %s = getelementptr inbounds [6 x i8], [6 x i8]* %s, i64 0, i64 0)\n", 指针, 格式))
+				m.b.WriteString(fmt.Sprintf("  call i32 (i8*, ...) @printf(i8* %s, %s %s)\n", 指针, 槽, t))
+			}
+		}
+		m.b.WriteString("  ret i32 0\n}\n")
+		return nil
 	}
 	// 返回型 显式给 i32：c.函 指向 rule（要它的参数表），但此刻发的是 @main。
 	// 拿 c.llr(c.函.结果) 会得到 i64，异常/断言分支生成 `ret i64 0` 过不了 clang（R-SER-349）。
@@ -3651,6 +3756,15 @@ func (m *模块) 发主函数() error {
 		m.n++
 		m.b.WriteString(fmt.Sprintf("  %s = call i8* @serica_chan_new(i64 %s)\n", 句, ch.容量))
 		m.b.WriteString(fmt.Sprintf("  store i8* %s, i8** @g_ch_%s\n", 句, ch.名))
+	}
+	// M:N 协程（一.1.1 #6）：建调度器并把每个协程段体投进去跑完。
+	// 协程体是独立函数；让出由 @serica_yield 切换，wait 收束全部协程。
+	if len(m.协程段) > 0 {
+		m.b.WriteString("  call void @serica_coro_init(i64 4)\n")
+		for i := range m.协程段 {
+			m.b.WriteString(fmt.Sprintf("  call void @serica_coro_run(i64 %d, i8* bitcast (void ()* @%s_fn to i8*))\n", i, m.协程段[i].名))
+		}
+		m.b.WriteString("  call void @serica_coro_wait()\n")
 	}
 	结果 := m.ll(规则.结果)
 	例子集 := m.例子

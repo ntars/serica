@@ -1106,3 +1106,117 @@ long serica_list_find(SList *l, long v) {
     for (long i = 0; i < l->len; i++) if (l->d[i] == v) return i + 1;
     return 0;
 }
+
+/* M:N 协程（一.1.1 #6）：协程段体是独立函数，运行时把它们注册进 Sema。
+   Sema：固定大小的协程描述符表 + 就绪队列（环形缓冲）+ pthread 工作线程。
+   让出 = 把自己挂回就绪队列后返回；wait = 标记停止并 join 全部工作线程。
+   切换代价 = 一次互斥锁 + 一次函数指针调用（Go 侧 rt/调度器 同款模型）。 */
+#include <pthread.h>
+
+#define SERICA_CORO_MAX 1024
+
+typedef struct {
+    void (*fn)(void);
+    long done;
+} SericaCoro;
+
+static SericaCoro serica_coros[SERICA_CORO_MAX];
+static long serica_coro_n;
+static long serica_coro_ready_q[SERICA_CORO_MAX * 4];
+static long serica_coro_qh, serica_coro_qt, serica_coro_ql;
+static pthread_mutex_t serica_coro_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_t serica_coro_workers_p[16];
+static long serica_coro_nworkers;
+static long serica_coro_running;
+static __thread long serica_coro_self = -1;
+
+static void *serica_coro_worker(void *arg) {
+    long myid = (long)(long)arg; /* 工作线程序号 */
+    for (;;) {
+        long idx;
+        pthread_mutex_lock(&serica_coro_mu);
+        if (serica_coro_ql > 0) {
+            idx = serica_coro_ready_q[serica_coro_qh];
+            serica_coro_qh = (serica_coro_qh + 1) % (SERICA_CORO_MAX * 4);
+            serica_coro_ql--;
+        } else if (!serica_coro_running) {
+            pthread_mutex_unlock(&serica_coro_mu);
+            return 0;
+        } else {
+            pthread_mutex_unlock(&serica_coro_mu);
+            continue; /* 队列空且协程还在跑：自旋 */
+        }
+        pthread_mutex_unlock(&serica_coro_mu);
+        if (idx < 0) continue; /* 哨兵 */
+        if (idx >= SERICA_CORO_MAX) continue; /* 越界：丢弃 */
+        if (serica_coros[idx].done) continue; /* 异常保护：已完成的不再重跑 */
+        serica_coro_self = idx;
+        if (idx < serica_coro_n && serica_coros[idx].fn) {
+            serica_coros[idx].fn();
+        }
+        serica_coro_self = -1;
+        serica_coros[idx].done = 1;
+    }
+}
+
+void serica_coro_init(long nworkers) {
+    if (nworkers < 1) nworkers = 1;
+    if (nworkers > 16) nworkers = 16;
+    serica_coro_n = 0;
+    serica_coro_qh = serica_coro_qt = serica_coro_ql = 0;
+    serica_coro_running = 1;
+    serica_coro_nworkers = nworkers;
+    for (long i = 0; i < nworkers; i++) {
+        pthread_create(&serica_coro_workers_p[i], 0, serica_coro_worker, (void *)(i + 1));
+    }
+}
+
+/* 由编译器按协程序号调用：登记协程函数并入队一次。 */
+void serica_coro_run(long idx, void *fn) {
+    if (idx >= SERICA_CORO_MAX) return;
+    pthread_mutex_lock(&serica_coro_mu);
+    serica_coros[idx].fn = (void (*)(void))fn;
+    serica_coros[idx].done = 0;
+    serica_coro_ready_q[serica_coro_qt] = idx;
+    serica_coro_qt = (serica_coro_qt + 1) % (SERICA_CORO_MAX * 4);
+    serica_coro_ql++;
+    if (idx >= serica_coro_n) serica_coro_n = idx + 1;
+    pthread_mutex_unlock(&serica_coro_mu);
+}
+
+/* 让出：当前协程重新入队。不在协程上下文（self < 0）时空操作。 */
+void serica_yield(void *arg) {
+    long idx = serica_coro_self;
+    if (idx < 0) return;
+    pthread_mutex_lock(&serica_coro_mu);
+    serica_coro_ready_q[serica_coro_qt] = idx;
+    serica_coro_qt = (serica_coro_qt + 1) % (SERICA_CORO_MAX * 4);
+    serica_coro_ql++;
+    pthread_mutex_unlock(&serica_coro_mu);
+}
+
+/* 收束：等全部协程跑完（done 置位），再停工作线程并 join。
+   协程让出会重新入队，所以等待条件是「N 个协程全部 done 且队列已空」。 */
+void serica_coro_wait(void) {
+    for (;;) {
+        long done = 0;
+        pthread_mutex_lock(&serica_coro_mu);
+        for (long i = 0; i < serica_coro_n; i++) if (serica_coros[i].done) done++;
+        int empty = (serica_coro_ql == 0);
+        pthread_mutex_unlock(&serica_coro_mu);
+        if (done >= serica_coro_n && empty) break;
+        struct timespec ts = {0, 1000000}; /* 1ms */
+        nanosleep(&ts, 0);
+    }
+    pthread_mutex_lock(&serica_coro_mu);
+    serica_coro_running = 0;
+    for (long i = 0; i < serica_coro_nworkers * 2; i++) {
+        serica_coro_ready_q[serica_coro_qt] = -1;
+        serica_coro_qt = (serica_coro_qt + 1) % (SERICA_CORO_MAX * 4);
+        serica_coro_ql++;
+    }
+    pthread_mutex_unlock(&serica_coro_mu);
+    for (long i = 0; i < serica_coro_nworkers; i++) {
+        pthread_join(serica_coro_workers_p[i], 0);
+    }
+}

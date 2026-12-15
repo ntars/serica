@@ -152,6 +152,11 @@ func Validate(n *Node) []Error {
 		case "asm":
 			// `系统：` 段在篇级时这里会出现 asm 子句。汇编内容按原文照搬（S-017），
 			// 校验只保证结构合法，不对内容做语法检查。
+		case "coro":
+			// M:N 协程段（一.1.1 #6）：段体在协程里执行，校验体即可。
+			if 体 := 子.At(1); 体 != nil && 体.Head() == "body" {
+				错误 = append(错误, 校验体(体, 例段作用域(), 类型名)...)
+			}
 		case "version", "profile", "name":
 		case "example":
 			if 体 := 子.At(1); 体 != nil && 体.Head() == "body" {
@@ -400,7 +405,7 @@ func 校验体(体 *Node, 已定义 map[string]bool, 类型名 map[string]bool) 
 			for _, a := range st.List[2:] {
 				错误 = append(错误, 校验表达式(a, 已定义)...)
 			}
-		case "try", "parallel", "asm":
+		case "try", "parallel", "asm", "coro":
 			for _, b := range st.List[1:] {
 				if b.Head() == "body" || b.Head() == "catch" || b.Head() == "finally" {
 					错误 = append(错误, 校验体(b, 已定义, 类型名)...)
@@ -424,7 +429,7 @@ func 校验体(体 *Node, 已定义 map[string]bool, 类型名 map[string]bool) 
 				错误 = append(错误, 校验表达式(st.At(1), 已定义)...)
 			}
 		case "break", "continue", "return-unit", "print", "lock", "unlock",
-			"chan-send", "chan-receive", "atomic-加", "atomic-换", "index":
+			"chan-send", "chan-receive", "atomic-加", "atomic-换", "index", "yield":
 		case "set-field":
 			// (set-field 名 字段 值)：名字与值要查，字段名是记录字段标识符
 			if len(st.List) >= 2 {
