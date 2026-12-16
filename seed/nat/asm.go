@@ -272,7 +272,7 @@ func (f *函数) 发指令X86(b *strings.Builder, 条 *指令, i int, 寄存器�
 	case "bin":
 		操作符 := 条.ArgB
 		if len(条.Args) < 2 {
-			fmt.Fprintf(b, "  // unimpl bin: %s\n", 操作符)
+			fmt.Fprintf(b, "  /* unimpl bin: %s */\n", 操作符)
 			break
 		}
 		左, 右 := 条.Args[0], 条.Args[1]
@@ -308,7 +308,7 @@ func (f *函数) 发指令X86(b *strings.Builder, 条 *指令, i int, 寄存器�
 	case "cmp":
 		比较符 := 条.ArgB
 		if len(条.Args) < 2 {
-			fmt.Fprintf(b, "  // unimpl cmp: %s\n", 比较符)
+			fmt.Fprintf(b, "  /* unimpl cmp: %s */\n", 比较符)
 			break
 		}
 		左, 右 := 条.Args[0], 条.Args[1]
@@ -384,7 +384,7 @@ func (f *函数) 发指令X86(b *strings.Builder, 条 *指令, i int, 寄存器�
 		fmt.Fprintf(b, "  call rt_err_peek\n  testq %%rax, %%rax\n  jz .ok_%d\n  leave\n  ret\n.ok_%d:\n", i, i)
 	case "textlit":
 		if 条.ArgA != "" {
-			fmt.Fprintf(b, "  // textlit %s → %s (未实现字符串加载)\n", 条.ArgB, 条.ArgA)
+			fmt.Fprintf(b, "  /* textlit %s (未实现) */\n", 条.ArgB)
 		}
 	case "printi64":
 		fmt.Fprintf(b, "  movq %s, %%rdi\n  call rt_print_i64\n", f.寻址X86(条.ArgA, 寄存器映射, 槽位))
@@ -397,7 +397,7 @@ func (f *函数) 发指令X86(b *strings.Builder, 条 *指令, i int, 寄存器�
 	case "printlit":
 		fmt.Fprintf(b, "  leaq %s(%%rip), %%rdi\n  call rt_print_textln\n", 条.ArgB)
 	default:
-		fmt.Fprintf(b, "  // unimpl: %s\n", 条.Op)
+		fmt.Fprintf(b, "  /* unimpl: %s */\n", 条.Op)
 	}
 }
 
@@ -603,7 +603,7 @@ func (f *函数) 发指令ARM64(b *strings.Builder, 条 *指令, i int, 寄存�
 	case "bin":
 		操作符 := 条.ArgB
 		if len(条.Args) < 2 {
-			fmt.Fprintf(b, "  // unimpl bin: %s\n", 操作符)
+			fmt.Fprintf(b, "  /* unimpl bin: %s */\n", 操作符)
 			break
 		}
 		左, 右 := 条.Args[0], 条.Args[1]
@@ -620,7 +620,7 @@ func (f *函数) 发指令ARM64(b *strings.Builder, 条 *指令, i int, 寄存�
 	case "cmp":
 		比较符 := 条.ArgB
 		if len(条.Args) < 2 {
-			fmt.Fprintf(b, "  // unimpl cmp: %s\n", 比较符)
+			fmt.Fprintf(b, "  /* unimpl cmp: %s */\n", 比较符)
 			break
 		}
 		左, 右 := 条.Args[0], 条.Args[1]
@@ -676,14 +676,14 @@ func (f *函数) 发指令ARM64(b *strings.Builder, 条 *指令, i int, 寄存�
 	case "textlit":
 		if 条.ArgA != "" {
 			// 字符串字面量：需要 .data 段标签 + 链接器支持，本阶段降级为空操作
-			fmt.Fprintf(b, "  // textlit %s → %s (未实现字符串加载)\n", 条.ArgB, 条.ArgA)
+			fmt.Fprintf(b, "  /* textlit %s (未实现) */\n", 条.ArgB)
 		}
 	case "printi64":
 		fmt.Fprintf(b, "  ldr x0, [%s]\n  bl rt_print_i64\n", f.寻址ARM64(条.ArgA, 寄存器映射, 槽位))
 	case "printtext":
 		fmt.Fprintf(b, "  ldr x0, [%s]\n  bl rt_print_text\n", f.寻址ARM64(条.ArgA, 寄存器映射, 槽位))
 	default:
-		fmt.Fprintf(b, "  // unimpl: %s\n", 条.Op)
+		fmt.Fprintf(b, "  /* unimpl: %s */\n", 条.Op)
 	}
 }
 
