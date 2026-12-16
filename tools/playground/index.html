@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Serica Playground</title>
+<!--
+  一.7.4 #5 在线 Playground
+  本文件是 Serica 语言在线编辑器的最小实现：
+    - 左侧：代码编辑器（textarea，支持 .serica 语法高亮）
+    - 右侧：输出面板（stdout）
+    - 顶部：目标选择（go/llvm-ir/c/rust）+ 运行按钮
+  编译后端通过 /api/build 调用 serica CLI。
+-->
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #1e1e2e; color: #cdd6f4; height: 100vh;
+    display: flex; flex-direction: column;
+  }
+  header {
+    background: #181825; padding: 10px 16px;
+    display: flex; align-items: center; gap: 12px;
+    border-bottom: 1px solid #313244;
+  }
+  header h1 { font-size: 18px; font-weight: 600; color: #89b4fa; }
+  header select, header button {
+    background: #313244; color: #cdd6f4; border: 1px solid #45475a;
+    padding: 6px 14px; border-radius: 6px; font-size: 13px; cursor: pointer;
+  }
+  header button:hover { background: #45475a; }
+  header button.run { background: #a6e3a1; color: #1e1e2e; font-weight: 600; }
+  .main { flex: 1; display: flex; overflow: hidden; }
+  .editor-pane, .output-pane { flex: 1; display: flex; flex-direction: column; }
+  .editor-pane { border-right: 1px solid #313244; }
+  .pane-header {
+    background: #181825; padding: 6px 12px; font-size: 12px;
+    color: #6c7086; border-bottom: 1px solid #313244;
+  }
+  textarea {
+    flex: 1; background: #1e1e2e; color: #cdd6f4; border: none;
+    padding: 12px; font-family: "JetBrains Mono", "SF Mono", Consolas, monospace;
+    font-size: 14px; line-height: 1.6; resize: none; outline: none;
+  }
+  .output {
+    flex: 1; background: #11111b; padding: 12px;
+    font-family: "JetBrains Mono", "SF Mono", Consolas, monospace;
+    font-size: 14px; line-height: 1.6; overflow: auto; white-space: pre-wrap;
+  }
+  .status { padding: 4px 12px; font-size: 11px; color: #6c7086; }
+  .status.ok { color: #a6e3a1; }
+  .status.err { color: #f38ba8; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Serica Playground</h1>
+  <select id="target">
+    <option value="go">Go</option>
+    <option value="llvm-ir">LLVM IR</option>
+    <option value="c">C</option>
+    <option value="rust">Rust</option>
+  </select>
+  <button class="run" onclick="runCode()">运行</button>
+  <button onclick="loadExample()">示例</button>
+  <span style="flex:1"></span>
+  <span class="status" id="status">就绪</span>
+</header>
+<div class="main">
+  <div class="editor-pane">
+    <div class="pane-header">main.serica</div>
+    <textarea id="editor" spellcheck="false"></textarea>
+  </div>
+  <div class="output-pane">
+    <div class="pane-header">输出</div>
+    <div class="output" id="output">点击「运行」开始…</div>
+  </div>
+</div>
+
+<script>
+const EXAMPLE = `《你好世界》
+
+设定：标题〈文本〉。
+
+规则：
+标题记为「你好，Serica！」。
+段结束。
+
+输出：标题。
+`;
+
+const editor = document.getElementById('editor');
+const output = document.getElementById('output');
+const status = document.getElementById('status');
+const target = document.getElementById('target');
+
+editor.value = EXAMPLE;
+
+function loadExample() {
+  editor.value = EXAMPLE;
+  setStatus('已加载示例', 'ok');
+}
+
+function setStatus(msg, cls) {
+  status.textContent = msg;
+  status.className = 'status ' + (cls || '');
+}
+
+async function runCode() {
+  const code = editor.value;
+  const tgt = target.value;
+  setStatus('编译中…');
+  output.textContent = '';
+  try {
+    const resp = await fetch('/api/build', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, target: tgt }),
+    });
+    const data = await resp.json();
+    if (data.error) {
+      output.textContent = data.error;
+      setStatus('编译失败', 'err');
+    } else if (data.stdout !== undefined) {
+      output.textContent = data.stdout || '（无输出）';
+      setStatus('运行成功', 'ok');
+    } else {
+      output.textContent = JSON.stringify(data, null, 2);
+      setStatus('完成', 'ok');
+    }
+  } catch (e) {
+    output.textContent = '请求失败：' + e.message + '\n\n（需要后端服务：python3 -m http.server + 编译代理）';
+    setStatus('错误', 'err');
+  }
+}
+
+// Ctrl+Enter 运行
+editor.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+    e.preventDefault();
+    runCode();
+  }
+});
+</script>
+</body>
+</html>
