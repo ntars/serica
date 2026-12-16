@@ -704,17 +704,191 @@ func (f *函数) 寻址ARM64(操作数 string, 寄存器映射 map[string]string
 	return "x29, #0"
 }
 
-// 汇编WASM 把三地址程序落成 WebAssembly 文本格式。
+// 汇编WASM 把三地址程序落成 WebAssembly 文本格式（WAT）。
+// 最小实现：支持 decl/assign/bin/cmp/if/else/endif/loop/loopcheck/loopend/break/continue/ret/call/print 指令。
+// 变量映射：参数 → local 0..N-1，局部变量 → local N..，临时 t0..t15 → local 后。
 func (p *模块) 汇编WASM() (string, error) {
 	var b strings.Builder
 	b.WriteString("(module\n")
+	// 导入 printf（用于 print 指令）
+	b.WriteString("  (import \"env\" \"printf\" (func $printf (param i32)))\n")
 	for _, f0 := range p.Fns {
 		f := &函数{FuncProgram: f0}
 		if f.IsExt {
 			continue
 		}
-		fmt.Fprintf(&b, "\n(func $%s\n  local.get 0\n  return\n)\n", f.Name)
+		f.发WASM(&b)
 	}
-	b.WriteString("\n(func $main (export \"main\")\n  call $rule\n  (i32.const 0)\n  return\n)\n)\n")
+	// main：调 rule，返回 0
+	b.WriteString("\n(func $main (export \"_start\")\n")
+	b.WriteString("  call $rule\n  drop\n  (i32.const 0)\n  return\n)\n")
+	b.WriteString(")\n")
 	return b.String(), nil
+}
+
+// wasm 局部变量槽：参数 0..P-1，局部 P..P+L-1，临时 P+L..
+func (f *函数) wasm局部槽() map[string]int {
+	槽 := map[string]int{}
+	参数数 := len(f.Params)
+	for j, 参 := range f.Params {
+		槽[参.Key] = j
+	}
+	for j, 局 := range f.Locals {
+		槽[局.Key] = 参数数 + j
+	}
+	for i := 0; i < 16; i++ {
+		名 := fmt.Sprintf("t%d", i)
+		槽[名] = 参数数 + len(f.Locals) + i
+	}
+	return 槽
+}
+
+func (f *函数) wasm地址(b *strings.Builder, 操作数 string, 槽 map[string]int) {
+	if 操作数 == "" {
+		b.WriteString("(i32.const 0)\n")
+		return
+	}
+	if 是数字(操作数) {
+		fmt.Fprintf(b, "(i32.const %s)\n", 操作数)
+		return
+	}
+	if 偏移, 有 := 槽[操作数]; 有 {
+		fmt.Fprintf(b, "(local.get %d)\n", 偏移)
+		return
+	}
+	// 全局或未知：当作 local 0
+	b.WriteString("(local.get 0)\n")
+}
+
+func (f *函数) 发WASM(b *strings.Builder) {
+	槽 := f.wasm局部槽()
+	参数数 := len(f.Params)
+	局部数 := len(f.Locals)
+	临时数 := 16
+	fmt.Fprintf(b, "\n(func $%s (export \"%s\")\n", f.Name, f.Name)
+	// 参数声明（WAT：重复 i32 按数量）
+	for j := 0; j < 参数数; j++ {
+		b.WriteString(" (param i32)")
+	}
+	// 局部声明（含临时 t0..t15）
+	for j := 0; j < 局部数+临时数; j++ {
+		b.WriteString(" (local i32)")
+	}
+	b.WriteString("\n")
+
+	for i := range f.Insts {
+		f.发指令WASM(b, &f.Insts[i], i, 槽)
+	}
+	b.WriteString(")\n")
+}
+
+func (f *函数) 发指令WASM(b *strings.Builder, 条 *指令, i int, 槽 map[string]int) {
+	switch 条.Op {
+	case "decl":
+		f.wasm地址(b, 条.ArgA, 槽)
+		b.WriteString("(i32.const 0)\n(local.set ")
+		fmt.Fprintf(b, "%d)\n", 槽[条.ArgA])
+	case "assign":
+		if 是数字(条.ArgB) {
+			f.wasm地址(b, 条.ArgA, 槽)
+			fmt.Fprintf(b, "(i32.const %s)\n(local.set %d)\n", 条.ArgB, 槽[条.ArgA])
+		} else {
+			f.wasm地址(b, 条.ArgA, 槽)
+			f.wasm地址(b, 条.ArgB, 槽)
+			fmt.Fprintf(b, "(local.set %d)\n", 槽[条.ArgA])
+		}
+	case "bin":
+		操作符 := 条.ArgB
+		if len(条.Args) < 2 {
+			break
+		}
+		f.wasm地址(b, 条.Args[0], 槽)
+		f.wasm地址(b, 条.Args[1], 槽)
+		switch 操作符 {
+		case "add", "plus":
+			b.WriteString("(i32.add)\n")
+		case "sub", "minus":
+			b.WriteString("(i32.sub)\n")
+		case "mul":
+			b.WriteString("(i32.mul)\n")
+		case "div":
+			b.WriteString("(i32.div_s)\n")
+		case "mod":
+			b.WriteString("(i32.rem_s)\n")
+		default:
+			b.WriteString("(drop) (drop)\n(i32.const 0)\n")
+		}
+		fmt.Fprintf(b, "(local.set %d)\n", 槽[条.ArgA])
+	case "cmp":
+		比较符 := 条.ArgB
+		if len(条.Args) < 2 {
+			break
+		}
+		f.wasm地址(b, 条.Args[0], 槽)
+		f.wasm地址(b, 条.Args[1], 槽)
+		switch 比较符 {
+		case "lt":
+			b.WriteString("(i32.lt_s)\n")
+		case "le":
+			b.WriteString("(i32.le_s)\n")
+		case "gt":
+			b.WriteString("(i32.gt_s)\n")
+		case "ge":
+			b.WriteString("(i32.ge_s)\n")
+		case "eq":
+			b.WriteString("(i32.eq)\n")
+		case "ne":
+			b.WriteString("(i32.ne)\n")
+		default:
+			b.WriteString("(i32.eq)\n")
+		}
+		fmt.Fprintf(b, "(local.set %d)\n", 槽[条.ArgA])
+	case "if":
+		f.wasm地址(b, 条.ArgA, 槽)
+		b.WriteString("(if (then\n")
+	case "else":
+		b.WriteString(") (else\n")
+	case "endif":
+		b.WriteString("))\n")
+	case "loop":
+		b.WriteString("(block $loopend_\n(loop $loop_\n")
+	case "loopcheck":
+		f.wasm地址(b, 条.ArgA, 槽)
+		b.WriteString("(if (then br $loopend_))\n")
+	case "loopend":
+		b.WriteString("br $loop_\n))\n")
+	case "break":
+		b.WriteString("br $loopend_\n")
+	case "continue":
+		b.WriteString("br $loop_\n")
+	case "ret":
+		f.wasm地址(b, 条.ArgA, 槽)
+		b.WriteString("return\n")
+	case "retunit", "retzero":
+		b.WriteString("(i32.const 0)\nreturn\n")
+	case "call":
+		for _, 参 := range 条.Args {
+			f.wasm地址(b, 参, 槽)
+		}
+		fmt.Fprintf(b, "(call $%s)\n", 条.ArgB)
+		if 条.ArgA != "" {
+			fmt.Fprintf(b, "(local.set %d)\n", 槽[条.ArgA])
+		}
+	case "printi64", "printbool":
+		f.wasm地址(b, 条.ArgA, 槽)
+		b.WriteString("(drop)\n") // wasm 无原生 print，需 host 函数
+	case "printf64":
+		f.wasm地址(b, 条.ArgA, 槽)
+		b.WriteString("(drop)\n")
+	case "printtext":
+		f.wasm地址(b, 条.ArgA, 槽)
+		b.WriteString("(drop)\n")
+	case "printlit":
+		// 字面量打印：需要 data 段，暂跳过
+	case "textlit":
+		b.WriteString("(i32.const 0)\n")
+	case "errcheck":
+		b.WriteString("(i32.const 0)\n")
+	default:
+	}
 }
