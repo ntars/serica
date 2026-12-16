@@ -154,6 +154,16 @@ SText *serica_retain(SText *t) {
         arc_log("retain-stale", t->rc);
         return t; /* 已释放：无副作用（重复释放安全化，一.1.1 #1 护栏） */
     }
+    /* 类型护栏（一.1.1 #1 补全）：SText 的 rc 字段位于偏移 16。
+       若发射器误将非 SText 指针（如 SList 的 d 数组指针）传给 retain，
+       该偏移处是数据而非计数，值通常远大于合理 rc。
+       设上限 1<<20：正常 ARC 的 rc 在 [1, 几千]；超过 1M 说明
+       传入的不是 SText 指针（SList 的 d[i] 是 long 数据，
+       在偏移 16 处读到的值通常是 2^32 量级的垃圾）。 */
+    if (t->rc > (1L << 20)) {
+        arc_log("retain-non-Text-guard", t->rc);
+        return t; /* 非 SText 指针：无副作用 */
+    }
     __sync_fetch_and_add(&t->rc, 1);
     arc_log("retain", t->rc);
     return t;
@@ -162,6 +172,10 @@ SText *serica_retain(SText *t) {
 SText *serica_release(SText *t) {
     if (!t) return t;
     if (t->rc <= 0) return t; /* 已释放：无副作用 */
+    if (t->rc > (1L << 20)) {
+        arc_log("release-non-Text-guard", t->rc);
+        return t; /* 非 SText 指针：无副作用（类型护栏） */
+    }
     __sync_fetch_and_sub(&t->rc, 1);
     arc_log("release", t->rc);
     if (t->rc <= 0) {

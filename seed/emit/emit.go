@@ -120,6 +120,10 @@ type 上下文 struct {
 	最后值 string
 	// 句序 当前语句在函数体里的序号（无值返回取「上一句表达式」用，§1.2）
 	句序 int
+	// 已写过 槽名 → 是否已写入过（防 LLVM 对 null 槽的 load+release 做 DCE）。
+	// i8* 局部槽首次写不插 load+release（load 到 null → release(null) 是 no-op，
+	// LLVM -O1 可能据此推导槽永远为 null 并删除后续 load → 堆破坏）。
+	已写过 map[string]bool
 }
 
 type 循环帧 struct {
@@ -974,7 +978,7 @@ func (m *模块) 发函数(f *函数, 环境 map[string]string, 实例名 string
 	// 会把「甲型」误判成 Text，进而让 llr 得到 i8* 而实值是 i64（R-SER-265）。
 	if f.结果 != "Text" && !f.类型参数[f.结果] {
 		if 返 := 找返回值(f.体); 返 != nil {
-			探 := &上下文{模: m, 函: f, 环境: 环境, 变量: map[string]*变量{}, 寄存器: map[string]string{}}
+			探 := &上下文{模: m, 函: f, 环境: 环境, 变量: map[string]*变量{}, 寄存器: map[string]string{}, 已写过: map[string]bool{}}
 			// 探测上下文必须先把形参登记进去，否则 `返回 乙加上1` 里的 `乙`
 			// 会落到 m.全局 上取到同名篇级全局的类型（跨篇合并后常见），
 			// 于是把整数函数的签名改成 i8*，body 却算 i64，
@@ -995,7 +999,7 @@ func (m *模块) 发函数(f *函数, 环境 map[string]string, 实例名 string
 		参 = append(参, m.llr(p.类型, 环境)+" "+参名式)
 		参名 = append(参名, 参名式)
 	}
-	c := &上下文{模: m, 函: f, 环境: 环境, 变量: map[string]*变量{}, 寄存器: map[string]string{}, 当前: "entry", 返回型: 结果}
+	c := &上下文{模: m, 函: f, 环境: 环境, 变量: map[string]*变量{}, 寄存器: map[string]string{}, 当前: "entry", 返回型: 结果, 已写过: map[string]bool{}}
 	// ARC declare 决策（一.1.1 #1 / R-SER-455）：只有本函数真的会发 ARC 指令才置标志
 	//（文本槽赋值 / 文本返回 / 弱引用）。头() 在函数发射完之后补 declare。
 	if 名 != "main" {
@@ -1518,7 +1522,14 @@ func (c *上下文) 发set(n *sir.Node) error {
 	是记录 := strings.HasPrefix(变.类型, "%")
 	是文本 := 是文本型(变.言)
 	插ARC := !是弱槽 && !是列表 && !是记录 && 是文本 && 变.类型 == "i8*" && c.寄存器[v] == "i8*"
-	if 插ARC {
+	// 首次写保护：load 到 null 的 release 是 no-op（rc=0 护栏），
+	// 但 LLVM -O1 可能据此推导槽永远为 null 并删除后续 load → 堆破坏。
+	// 对 i8* 局部槽（%lN）首次写不插 release，避免此优化路径。
+	是首次局部 := strings.HasPrefix(变.槽, "%l") && !c.已写过[变.槽]
+	if 插ARC && 是首次局部 {
+		c.写(fmt.Sprintf("  store i8* %s, i8** %s\n", c.转(v, 变.类型), 变.槽))
+		c.已写过[变.槽] = true
+	} else if 插ARC {
 		// ARC（一.1.1 #1）：load 旧值→store 新值→release 旧值。
 		// 顺序必须是 load→store→release：load 放在 store 后面时 LLVM 会看到
 		// slot=null（全局变量初始值）从而删除 load+release。
@@ -4008,7 +4019,7 @@ func (m *模块) 发主函数() error {
 	}
 	// 返回型 显式给 i32：c.函 指向 rule（要它的参数表），但此刻发的是 @main。
 	// 拿 c.llr(c.函.结果) 会得到 i64，异常/断言分支生成 `ret i64 0` 过不了 clang（R-SER-349）。
-	c := &上下文{模: m, 函: 规则, 变量: map[string]*变量{}, 寄存器: map[string]string{}, 当前: "entry", 返回型: "i32"}
+	c := &上下文{模: m, 函: 规则, 变量: map[string]*变量{}, 寄存器: map[string]string{}, 当前: "entry", 返回型: "i32", 已写过: map[string]bool{}}
 	// §1.6.6 的例段断言：失败时往 fd 2 写一行并以 1 退出。
 	// 这个 define 必须排在 @main 之前，errno 分支里直接 call 它。
 	if m.有例段断言() {
@@ -4675,7 +4686,7 @@ func (c *上下文) 发并行(n *sir.Node) error {
 		if 名 == "" {
 			continue
 		}
-		子 := &上下文{模: c.模, 函: &函数{名: 名}, 变量: map[string]*变量{}, 寄存器: map[string]string{}, 当前: "entry", 任务体: true}
+		子 := &上下文{模: c.模, 函: &函数{名: 名}, 变量: map[string]*变量{}, 寄存器: map[string]string{}, 当前: "entry", 任务体: true, 已写过: map[string]bool{}}
 		子.写("define i8* @" + 名 + "(i8* %arg) {\n")
 		子.写("entry:\n")
 		体 := &sir.Node{Atom: "block", List: []*sir.Node{s}}
