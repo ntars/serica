@@ -702,6 +702,20 @@ func rt_assert(v bool) {
 
 func rt_exit(c int64) { os.Exit(int(c)) }
 
+// UI 内置（一.4 / D-0018）：软件渲染占位
+func rt_create_window(w, h int64) { _ = w; _ = h }
+func rt_render() { }
+func rt_screen_width() int64 { return 800 }
+func rt_screen_height() int64 { return 600 }
+func rt_text_widget() int64 { return 0 }
+func rt_button() int64 { return 0 }
+func rt_row_layout() int64 { return 0 }
+func rt_col_layout() int64 { return 0 }
+func rt_grid_layout() int64 { return 0 }
+func rt_stack() int64 { return 0 }
+func rt_on_click() { }
+func rt_on_change() { }
+
 // 列表内置（§1.4.1）：排序返回新列表，寻找返回 1 基下标或 0。
 func rt_list_sort(l *LList) *LList {
 	out := make([]int64, len(l.d))

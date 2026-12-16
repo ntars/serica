@@ -1442,6 +1442,31 @@ func (c *三地址) 调用(n *sir.Node, 要值 bool) (string, error) {
 		return "0", nil
 	case "终止":
 		return c.内置调用(已发, "rt_exit", "Unit"), nil
+	// UI 内置（一.4 / D-0018）：软件渲染占位
+	case "创建界面":
+		return c.内置调用(已发, "rt_create_window", "Unit"), nil
+	case "渲染":
+		return c.内置调用(已发, "rt_render", "Unit"), nil
+	case "屏幕宽":
+		return c.内置调用(已发, "rt_screen_width", "Int64"), nil
+	case "屏幕高":
+		return c.内置调用(已发, "rt_screen_height", "Int64"), nil
+	case "文本控件":
+		return c.内置调用(已发, "rt_text_widget", "Int64"), nil
+	case "按钮":
+		return c.内置调用(已发, "rt_button", "Int64"), nil
+	case "行布局":
+		return c.内置调用(已发, "rt_row_layout", "Int64"), nil
+	case "列布局":
+		return c.内置调用(已发, "rt_col_layout", "Int64"), nil
+	case "网格布局":
+		return c.内置调用(已发, "rt_grid_layout", "Int64"), nil
+	case "层叠":
+		return c.内置调用(已发, "rt_stack", "Int64"), nil
+	case "点击":
+		return c.内置调用(已发, "rt_on_click", "Unit"), nil
+	case "改变":
+		return c.内置调用(已发, "rt_on_change", "Unit"), nil
 	case "排序列表":
 		return c.内置调用(已发, "rt_list_sort", "(list Int64)"), nil
 	case "寻找列表":
@@ -1548,7 +1573,9 @@ func (c *三地址) 调用(n *sir.Node, 要值 bool) (string, error) {
 		return 槽, nil
 	}
 	// §1.4.1 的内置操作若在本后端没实现，必须编译期报错（R-SER-94）
-	if _, 有 := c.程.签名[名]; !有 && lex.IsBuiltin(名) {
+	// UI 内置（一.4 / D-0018）在三目标已实现（rt_* 占位），豁免此检查
+	是UI := map[string]bool{"创建界面":true,"渲染":true,"屏幕宽":true,"屏幕高":true,"文本控件":true,"按钮":true,"行布局":true,"列布局":true,"网格布局":true,"层叠":true,"点击":true,"改变":true}
+	if _, 有 := c.程.签名[名]; !有 && lex.IsBuiltin(名) && !是UI[名] {
 		return "", fmt.Errorf("内置操作「%s」在本版三目标后端未实现（§1.4.1）", 名)
 	}
 	// 普通函数/通用

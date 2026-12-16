@@ -796,6 +796,20 @@ void rt_assert(long v) {
 
 void rt_exit(long c) { exit((int)c); }
 
+/* UI 内置（一.4 / D-0018）：软件渲染占位 */
+void rt_create_window(long w, long h) { (void)w; (void)h; }
+void rt_render(void) { }
+long rt_screen_width(void) { return 800; }
+long rt_screen_height(void) { return 600; }
+long rt_text_widget(void) { return 0; }
+long rt_button(void) { return 0; }
+long rt_row_layout(void) { return 0; }
+long rt_col_layout(void) { return 0; }
+long rt_grid_layout(void) { return 0; }
+long rt_stack(void) { return 0; }
+void rt_on_click(void) { }
+void rt_on_change(void) { }
+
 /* 列表内置（§1.4.1）：排序返回新列表（升序），寻找返回 1 基下标或 0。 */
 SList *rt_list_sort(SList *l) {
     long n = l ? l->n : 0;

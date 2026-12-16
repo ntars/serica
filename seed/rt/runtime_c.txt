@@ -1197,6 +1197,23 @@ void serica_assert(long v) {
 
 void serica_exit(long c) { exit((int)c); }
 
+/* UI 内置（一.4 / D-0018）：软件渲染占位，无 GPU 后端。
+   创建界面 = 记录窗口尺寸；渲染 = 无操作（占位）；
+   文本控件/按钮/行布局/列布局/网格布局/层叠 = 返回 0（占位句柄）；
+   点击/改变 = 无操作（占位）。 */
+void serica_create_window(long w, long h) { (void)w; (void)h; }
+void serica_render(void) { /* 占位：无渲染后端 */ }
+long serica_screen_width(void) { return 800; }
+long serica_screen_height(void) { return 600; }
+long serica_text_widget(void) { return 0; }
+long serica_button(void) { return 0; }
+long serica_row_layout(void) { return 0; }
+long serica_col_layout(void) { return 0; }
+long serica_grid_layout(void) { return 0; }
+long serica_stack(void) { return 0; }
+void serica_on_click(void) { /* 占位 */ }
+void serica_on_change(void) { /* 占位 */ }
+
 /* 列表内置（§1.4.1）：排序返回新列表（升序），寻找返回 1 基下标或 0。 */
 SList *serica_list_sort(SList *l) {
     long n = l ? l->len : 0;

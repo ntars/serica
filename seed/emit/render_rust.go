@@ -656,6 +656,20 @@ pub fn rt_assert(v: bool) {
 
 pub fn rt_exit(c: i64) { std::process::exit(c as i32); }
 
+// UI 内置（一.4 / D-0018）：软件渲染占位
+pub fn rt_create_window(w: i64, h: i64) { let _ = (w, h); }
+pub fn rt_render() { }
+pub fn rt_screen_width() -> i64 { 800 }
+pub fn rt_screen_height() -> i64 { 600 }
+pub fn rt_text_widget() -> i64 { 0 }
+pub fn rt_button() -> i64 { 0 }
+pub fn rt_row_layout() -> i64 { 0 }
+pub fn rt_col_layout() -> i64 { 0 }
+pub fn rt_grid_layout() -> i64 { 0 }
+pub fn rt_stack() -> i64 { 0 }
+pub fn rt_on_click() { }
+pub fn rt_on_change() { }
+
 // 列表内置（§1.4.1）
 pub fn rt_list_sort(l: &LList) -> LList {
     let mut out: Vec<i64> = l.d.borrow().clone();

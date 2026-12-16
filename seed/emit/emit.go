@@ -698,6 +698,19 @@ func (m *模块) 头() {
 	m.b.WriteString("declare i64 @serica_rand_range(i64, i64)\n")
 	m.b.WriteString("declare void @serica_assert(i64)\n")
 	m.b.WriteString("declare void @serica_exit(i64)\n")
+	// UI 内置（一.4 / D-0018）：软件渲染占位
+	m.b.WriteString("declare void @serica_create_window(i64, i64)\n")
+	m.b.WriteString("declare void @serica_render()\n")
+	m.b.WriteString("declare i64 @serica_screen_width()\n")
+	m.b.WriteString("declare i64 @serica_screen_height()\n")
+	m.b.WriteString("declare i64 @serica_text_widget()\n")
+	m.b.WriteString("declare i64 @serica_button()\n")
+	m.b.WriteString("declare i64 @serica_row_layout()\n")
+	m.b.WriteString("declare i64 @serica_col_layout()\n")
+	m.b.WriteString("declare i64 @serica_grid_layout()\n")
+	m.b.WriteString("declare i64 @serica_stack()\n")
+	m.b.WriteString("declare void @serica_on_click()\n")
+	m.b.WriteString("declare void @serica_on_change()\n")
 	m.b.WriteString("declare i8* @serica_list_sort(i8*)\n")
 	m.b.WriteString("declare i64 @serica_list_find(i8*, i64)\n")
 	m.b.WriteString("declare void @serica_list_set(i8*, i64, i64)\n")
@@ -3641,6 +3654,31 @@ func (c *上下文) 发调用(n *sir.Node, 要值 bool) (string, error) {
 		return c.发一元内置(实参, "i64", "@serica_assert", "void")
 	case "终止":
 		return c.发一元内置(实参, "i64", "@serica_exit", "void")
+	// UI 内置（一.4 / D-0018）：软件渲染占位
+	case "创建界面":
+		return c.发二元内置(实参, "i64", "@serica_create_window", "void")
+	case "渲染":
+		return c.发无参内置("@serica_render", "void")
+	case "屏幕宽":
+		return c.发无参内置("@serica_screen_width", "i64")
+	case "屏幕高":
+		return c.发无参内置("@serica_screen_height", "i64")
+	case "文本控件":
+		return c.发无参内置("@serica_text_widget", "i64")
+	case "按钮":
+		return c.发无参内置("@serica_button", "i64")
+	case "行布局":
+		return c.发无参内置("@serica_row_layout", "i64")
+	case "列布局":
+		return c.发无参内置("@serica_col_layout", "i64")
+	case "网格布局":
+		return c.发无参内置("@serica_grid_layout", "i64")
+	case "层叠":
+		return c.发无参内置("@serica_stack", "i64")
+	case "点击":
+		return c.发无参内置("@serica_on_click", "void")
+	case "改变":
+		return c.发无参内置("@serica_on_change", "void")
 	// 列表内置（§1.4.1）
 	case "排序列表":
 		return c.发一元内置(实参, "i8*", "@serica_list_sort", "i8*")
