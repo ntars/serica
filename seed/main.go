@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
 	"os"
 	"os/exec"
@@ -19,6 +20,7 @@ import (
 	"serica/seed/link"
 	"serica/seed/lower"
 	"serica/seed/nat"
+	"serica/seed/dap"
 	"serica/seed/lsp"
 	"serica/seed/packer"
 	"serica/seed/parse"
@@ -1490,6 +1492,19 @@ func cmdLSP() {
 	}
 }
 
+func cmdDAP(args []string) {
+	// DAP over stdio：调试协议（一.7.2 #2）。
+	// 用法：serica dap [文件.serica] [--target go]
+	// 最小实现：断点/单步/变量查看框架，不对接真实调试器。
+	// 无参数时直接启动 stdio 协议（VS Code 调试配置用）。
+	读 := bufio.NewReader(os.Stdin)
+	写 := bufio.NewWriter(os.Stdout)
+	if err := dap.Run(读, 写); err != nil {
+		fmt.Fprintf(os.Stderr, "dap：%v\n", err)
+		os.Exit(1)
+	}
+}
+
 // 默认产物 省略 -o 时的输出路径：落 bin/，不污染仓库根目录（R-SER-14 编译产物不入库）。
 func 默认产物(文件 string) string {
 	名 := strings.TrimSuffix(filepath.Base(文件), ".serica")
@@ -1537,6 +1552,8 @@ func main() {
 		cmdPack(args)
 	case "lsp":
 		cmdLSP()
+	case "dap":
+		cmdDAP(args)
 	case "perf":
 		cmdPerf(args)
 	case "gate":
