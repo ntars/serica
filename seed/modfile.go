@@ -1,12 +1,15 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+
+	"serica/seed/packer"
 )
 
 // serica.mod 是 Serica 包清单文件（一.7.1 #1）。
@@ -142,7 +145,7 @@ func (m *mod文件) 序列化() string {
 // cmdMod 是 `serica mod` 子命令。
 func cmdMod(args []string) {
 	if len(args) < 1 {
-		fmt.Fprintln(os.Stderr, "用法：serica mod <init|show|check|lock|list> [参数]")
+		fmt.Fprintln(os.Stderr, "用法：serica mod <init|show|check|lock|list|publish|fetch|source> [参数]")
 		os.Exit(1)
 	}
 	switch args[0] {
@@ -156,8 +159,14 @@ func cmdMod(args []string) {
 		modLock()
 	case "list":
 		modList()
+	case "publish":
+		cmdPublish(args[1:])
+	case "fetch":
+		cmdFetch(args[1:])
+	case "source":
+		cmdSource(args[1:])
 	default:
-		fmt.Fprintf(os.Stderr, "未知 mod 子命令：%s（支持 init/show/check/lock/list）\n", args[0])
+		fmt.Fprintf(os.Stderr, "未知 mod 子命令：%s（支持 init/show/check/lock/list/publish/fetch/source）\n", args[0])
 		os.Exit(1)
 	}
 }
@@ -302,4 +311,206 @@ func 找mod文件() string {
 		}
 		目录 = 上级
 	}
+}
+
+// ── 中央仓库命令 ──────────────────────────────────────────────────────────
+//
+// serica publish <包.spkg> [--源 <路径>]   发布到本地仓库
+// serica fetch <包名> [--源 <路径>] [-o 目录]  拉取包
+// serica source <路径>                     设置默认源
+//
+// 仓库是本地目录，含 index.json 索引文件。
+// 默认源：$SERICA_SOURCE 或 ./serica-source
+//
+// 真源：一.8 #2「中央仓库：索引、发布、拉取、语义化版本、锁文件、私有源、镜像」
+
+func cmdPublish(args []string) {
+	包路径 := ""
+	源 := 默认源()
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--源", "--source":
+			if i+1 < len(args) {
+				源 = args[i+1]
+				i++
+			}
+		default:
+			if 包路径 == "" && !strings.HasPrefix(args[i], "-") {
+				包路径 = args[i]
+			}
+		}
+	}
+	if 包路径 == "" {
+		fmt.Fprintln(os.Stderr, "用法：serica publish <包.spkg> [--源 <路径>]")
+		os.Exit(1)
+	}
+	清, err := packer.Load(包路径)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "读包失败：%v\n", err)
+		os.Exit(1)
+	}
+	_, 问题, err := packer.Verify(包路径)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "校验失败：%v\n", err)
+		os.Exit(1)
+	}
+	if len(问题) > 0 {
+		fmt.Fprintf(os.Stderr, "包校验失败：%s\n", strings.Join(问题, "；"))
+		os.Exit(1)
+	}
+	// 读 mod 文件获取版本（在包路径同目录或上级目录查找）
+	版本 := "0.1.0"
+	目录 := filepath.Dir(包路径)
+	基名 := filepath.Base(包路径)
+	基名 = 基名[:len(基名)-len(".spkg")]
+	候选 := []string{
+		filepath.Join(目录, "serica.mod"),
+		filepath.Join(目录, 基名, "serica.mod"),
+		filepath.Join(filepath.Dir(目录), "serica.mod"),
+		filepath.Join(filepath.Dir(目录), 基名, "serica.mod"),
+	}
+	for _, c := range 候选 {
+		if _, err := os.Stat(c); err == nil {
+			if m, err := 读mod(c); err == nil {
+				版本 = m.版本
+				清.Name = m.模块名
+			}
+			break
+		}
+	}
+	// 确保源目录存在
+	if err := os.MkdirAll(源, 0o755); err != nil {
+		fmt.Fprintf(os.Stderr, "建源目录失败：%v\n", err)
+		os.Exit(1)
+	}
+	// 拷贝包文件
+	目标 := filepath.Join(源, 清.Name+".spkg")
+	if err := 拷贝文件(包路径, 目标); err != nil {
+		fmt.Fprintf(os.Stderr, "写 %s 失败：%v\n", 目标, err)
+		os.Exit(1)
+	}
+	// 更新索引
+	if err := 更新索引(源, 清.Name, 版本); err != nil {
+		fmt.Fprintf(os.Stderr, "更新索引失败：%v\n", err)
+		os.Exit(1)
+	}
+	fmt.Printf("已发布 %s v%s → %s\n", 清.Name, 版本, 目标)
+}
+
+func cmdFetch(args []string) {
+	包名 := ""
+	源 := 默认源()
+	输出 := "."
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--源", "--source":
+			if i+1 < len(args) {
+				源 = args[i+1]
+				i++
+			}
+		case "-o", "--输出":
+			if i+1 < len(args) {
+				输出 = args[i+1]
+				i++
+			}
+		default:
+			if 包名 == "" && !strings.HasPrefix(args[i], "-") {
+				包名 = args[i]
+			}
+		}
+	}
+	if 包名 == "" {
+		fmt.Fprintln(os.Stderr, "用法：serica fetch <包名> [--源 <路径>] [-o 目录]")
+		os.Exit(1)
+	}
+	// 检查索引
+	索引, err := 读索引(源)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "读索引失败：%v\n", err)
+		os.Exit(1)
+	}
+	版本, ok := 索引[包名]
+	if !ok {
+		fmt.Fprintf(os.Stderr, "源 %s 里没有包「%s」\n", 源, 包名)
+		os.Exit(1)
+	}
+	包路径 := filepath.Join(源, 包名+".spkg")
+	if _, err := os.Stat(包路径); err != nil {
+		fmt.Fprintf(os.Stderr, "包文件不存在：%s\n", 包路径)
+		os.Exit(1)
+	}
+	清, 问题, err := packer.Unpack(包路径, 输出)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "解包失败：%v\n", err)
+		os.Exit(1)
+	}
+	if len(问题) > 0 {
+		fmt.Fprintf(os.Stderr, "包校验警告：%s\n", strings.Join(问题, "；"))
+	}
+	fmt.Printf("已拉取 %s v%s（%d 个文件）→ %s\n", 清.Name, 版本, len(清.Files), 输出)
+}
+
+func cmdSource(args []string) {
+	if len(args) < 1 {
+		当前 := 默认源()
+		fmt.Printf("默认源：%s\n", 当前)
+		fmt.Fprintln(os.Stderr, "用法：serica source <路径>（设置默认源）")
+		return
+	}
+	// 写入 serica-source 文件
+	if err := os.WriteFile("serica-source", []byte(args[0]+"\n"), 0o644); err != nil {
+		fmt.Fprintf(os.Stderr, "写 serica-source 失败：%v\n", err)
+		os.Exit(1)
+	}
+	fmt.Printf("默认源已设为：%s\n", args[0])
+}
+
+func 默认源() string {
+	if 环境变量 := os.Getenv("SERICA_SOURCE"); 环境变量 != "" {
+		return 环境变量
+	}
+	if b, err := os.ReadFile("serica-source"); err == nil {
+		if 路径 := strings.TrimSpace(string(b)); 路径 != "" {
+			return 路径
+		}
+	}
+	return "./serica-source"
+}
+
+// 源索引 是仓库索引文件的内容。
+type 源索引 map[string]string
+
+func 读索引(源 string) (源索引, error) {
+	b, err := os.ReadFile(filepath.Join(源, "index.json"))
+	if err != nil {
+		return nil, fmt.Errorf("找不到索引 %s/index.json：%v", 源, err)
+	}
+	var 索引 源索引
+	if err := json.Unmarshal(b, &索引); err != nil {
+		return nil, fmt.Errorf("索引不是合法 JSON：%v", err)
+	}
+	return 索引, nil
+}
+
+func 更新索引(源, 包名, 版本 string) error {
+	索引路径 := filepath.Join(源, "index.json")
+	索引, _ := 读索引(源)
+	if 索引 == nil {
+		索引 = 源索引{}
+	}
+	索引[包名] = 版本
+	b, err := json.MarshalIndent(索引, "", "  ")
+	if err != nil {
+		return fmt.Errorf("序列化索引失败：%v", err)
+	}
+	b = append(b, '\n')
+	return os.WriteFile(索引路径, b, 0o644)
+}
+
+func 拷贝文件(源, 目标 string) error {
+	b, err := os.ReadFile(源)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(目标, b, 0o644)
 }
