@@ -6,12 +6,18 @@
 
 | 文件 | 来源 | 行数 | 职责 |
 |---|---|---|---|
-| `段解析AST2.serica` | `tests/自举/段解析AST2.serica` | 64 | 段解析：token 流→段 AST 树（函数/循环/条件/声明/类型/语句计数） |
+| `段解析AST2.serica` | `tests/自举/段解析AST2.serica` | 64 | 段解析：token 流→段 AST（函数/循环/条件/声明/类型/语句计数） |
+| `段解析AST.serica` | `tests/自举/段解析AST.serica` | 53 | 段解析 v1：段序列 + 结构计数 |
+| `段解析.serica` | `tests/自举/段解析.serica` | 33 | 段标签识别 |
+| `嵌套解析.serica` | `tests/自举/嵌套解析.serica` | 77 | 嵌套段解析（循环/如果嵌套深度） |
+| `迷你解析.serica` | `tests/自举/迷你解析.serica` | 58 | 迷你解析：型表 + 句子计数 |
 
 ## 构建
 
 ```bash
-./bootstrap/serica-seed build compiler/parse/段解析AST2.serica --target llvm-ir -o /tmp/serica-parse
+for f in compiler/parse/*.serica; do
+  ./bootstrap/serica-seed build "$f" --target llvm-ir -o /tmp/serica-parse-$(basename $f .serica)
+done
 ```
 
 ## 验收
@@ -19,9 +25,3 @@
 ```bash
 bash compiler/acceptance/parse.sh
 ```
-
-门禁：
-1. bootstrap 构建 exit 0
-2. 四目标构建 exit 0
-3. 对 `tests/自举/词法.serica` 运行：四目标输出逐字节一致
-4. 段序列与 Go parser AST 对偶（T-M9-02 74/74）
