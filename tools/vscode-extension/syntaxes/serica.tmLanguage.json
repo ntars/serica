@@ -1,0 +1,58 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Serica",
+  "scopeName": "source.serica",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#module" },
+    { "include": "#keywords" },
+    { "include": "#builtins" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#identifiers" },
+    { "include": "#punctuation" }
+  ],
+  "repository": {
+    "comments": {
+      "name": "comment.block.serica",
+      "match": "（[^）]*）",
+      "captures": {
+        "0": { "name": "comment.block.serica" }
+      }
+    },
+    "module": {
+      "name": "meta.module.serica",
+      "match": "《[^》]+》",
+      "captures": {
+        "0": { "name": "entity.name.module.serica" }
+      }
+    },
+    "keywords": {
+      "match": "\\b(导入|导出|常数|记录|枚举|联合|输入|设定|状态|锁|线程|通道|组件|函数|通用|规则|例|输出|循环|匹配|其他|尝试|出错|收尾|并行|系统|汇编|段结束|段开始|如果|只要|返回|抛出|转换|加锁|解锁|连接|截取|寻找|替换|排序|项目|项数|字数|第|项|空|真|假|负|记为|并且|或者|等于|大于|小于|加上|减去|乘以|除以|取余|取反|左移|右移|按位与|按位或|按位异或|不是|不大于|不小于|不等于)\\b",
+      "name": "keyword.control.serica"
+    },
+    "builtins": {
+      "match": "\\b(文本化|位模式|绝对值|最大值|最小值|平方根|读取文本|写入文本|读取参数|写入错误|读取环境|启动程序|等待程序|打开连接|发送文本|接收文本|关闭连接|转换整数|转换小数|转换文本|转换字符|随机整数|当前时间|寻找子串|替换子串|比较文本|排序列表|寻找列表|十六进制|二进制|屏幕宽|屏幕高|创建界面|创建按钮|按钮|文本控件|行布局|列布局|网格布局|层叠)\\b",
+      "name": "support.function.serica"
+    },
+    "strings": {
+      "name": "string.quoted.serica",
+      "match": "「[^」]*」",
+      "captures": {
+        "0": { "name": "string.quoted.serica" }
+      }
+    },
+    "numbers": {
+      "name": "constant.numeric.serica",
+      "match": "\\b[0-9]+(\\.[0-9]+)?\\b"
+    },
+    "identifiers": {
+      "name": "variable.other.serica",
+      "match": "\\b[一-鿿][一-鿿_]*\\b"
+    },
+    "punctuation": {
+      "match": "[。、：；〈〉【】「」（）]",
+      "name": "punctuation.definition.serica"
+    }
+  }
+}

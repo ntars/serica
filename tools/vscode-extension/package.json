@@ -1,0 +1,82 @@
+{
+  "name": "serica-language",
+  "displayName": "Serica Language",
+  "description": "Serica 语言支持：语法高亮、补全、诊断、调试（一.7.3 #3 编辑器插件）",
+  "version": "0.1.0",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Programming Languages", "Debuggers"],
+  "activationEvents": [
+    "onLanguage:serica",
+    "onDebugResolve:serica"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "serica",
+        "aliases": ["Serica", "serica"],
+        "extensions": [".serica"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "serica",
+        "scopeName": "source.serica",
+        "path": "./syntaxes/serica.tmLanguage.json"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "serica",
+        "label": "Serica Debugger",
+        "languages": ["serica"],
+        "configurationAttributes": {
+          "serica": {
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "要调试的 .serica 文件"
+              },
+              "target": {
+                "type": "string",
+                "enum": ["go", "llvm-ir", "c", "rust"],
+                "default": "go",
+                "description": "编译目标"
+              },
+              "sericaBin": {
+                "type": "string",
+                "description": "serica 可执行文件路径"
+              }
+            }
+          }
+        },
+        "configurationSnippets": [
+          {
+            "label": "Serica: 调试当前文件",
+            "description": "编译并调试当前 .serica 文件",
+            "body": {
+              "type": "serica",
+              "request": "launch",
+              "program": "${file}",
+              "target": "go"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "watch": "tsc -watch -p .",
+    "vscode:prepublish": "npm run compile"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.80.0",
+    "@types/node": "^18.0.0",
+    "typescript": "^5.0.0"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.0"
+  }
+}
