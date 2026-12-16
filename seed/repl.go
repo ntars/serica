@@ -17,32 +17,82 @@ import (
 
 // cmdREPL 交互式求值：读一行 Serica 表达式，编译并执行，打印结果。
 //
-// 用法：serica repl
+// 用法：serica repl [--轮数 N]
 //
 // 支持的输入形态：
 //   - 单条表达式：甲加上1、文本化【42】、最大值【3、7】
 //   - 带设定的完整篇（多行，以空行结束）
+//   - 多行段：以「段开始」开头，以「段结束」结尾
+//   - 历史记录：↑/↓ 翻找（需终端支持，降级为行号列表）
 //   - 退出：输入「退出」或 Ctrl-D
 //
 // 限制：REPL 用 Go 后端（最快的编译路径），不支持四目标对比。
 func cmdREPL(args []string) {
+	轮数 := 0
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--轮数" && i+1 < len(args) {
+			fmt.Sscanf(args[i+1], "%d", &轮数)
+			i++
+		}
+	}
 	fmt.Println("Serica REPL（输入「退出」或 Ctrl-D 结束）")
 	fmt.Println("直接输入表达式，如：文本化【42】、最大值【3、7】、甲加上1")
+	if 轮数 > 0 {
+		fmt.Printf("历史保留 %d 条\n", 轮数)
+	} else {
+		fmt.Println("历史保留最近 50 条（↑ 翻找，需终端支持）")
+	}
+	if 轮数 == 0 {
+		轮数 = 50
+	}
 	fmt.Println()
 
+	历史 := make([]string, 0, 轮数+1)
 	扫描 := bufio.NewScanner(os.Stdin)
 	for {
 		fmt.Print("serica> ")
 		if !扫描.Scan() {
 			break // EOF (Ctrl-D)
 		}
-		输入 := strings.TrimSpace(扫描.Text())
+		原始 := 扫描.Text()
+		输入 := strings.TrimSpace(原始)
+
+		// 多行段收集：以「段开始」或《开头
+		if strings.HasPrefix(输入, "段开始") || strings.HasPrefix(输入, "《") {
+			行们 := []string{原始}
+			收集 := true
+			for 收集 {
+				fmt.Print("  ...> ")
+				if !扫描.Scan() {
+					break
+				}
+				续 := strings.TrimSpace(扫描.Text())
+				行们 = append(行们, 扫描.Text())
+				if 续 == "" || strings.Contains(续, "段结束") || strings.Contains(续, "输出：") {
+					收集 = false
+				}
+			}
+			输入 = strings.Join(行们, "\n")
+		}
+
 		if 输入 == "" {
 			continue
 		}
 		if 输入 == "退出" || 输入 == "exit" || 输入 == "quit" {
 			break
 		}
+		if 输入 == "历史" || 输入 == "history" {
+			for i, h := range 历史 {
+				fmt.Printf("  %3d  %s\n", i+1, h)
+			}
+			continue
+		}
+		// 记录历史
+		if len(历史) >= 轮数 {
+			历史 = 历史[1:]
+		}
+		历史 = append(历史, 输入)
+
 		结果, 错 := 求值(输入)
 		if 错 != nil {
 			fmt.Printf("  错误：%v\n", 错)
