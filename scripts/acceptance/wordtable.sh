@@ -20,7 +20,7 @@ fi
 
 python3 - <<'PY' || fail=$((fail + 1))
 import re, sys
-s = open('seed/lex/lexer.go', encoding='utf-8').read()
+s = open('archive/seed/lex/lexer.go', encoding='utf-8').read()
 # 按出现顺序配对 词表词 / 词表类型 的 append（中间可能夹注释）
 words = re.findall(r'词表词 = append\(词表词, "(.+?)"\)', s)
 toks  = re.findall(r'词表类型 = append\(词表类型, (TOK_\w+)\)', s)

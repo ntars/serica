@@ -4,7 +4,7 @@
 FROM golang:1.22 AS builder
 
 WORKDIR /build
-COPY seed/ seed/
+COPY archive/seed/ archive/seed/
 COPY go.mod go.sum ./
 RUN go build -o /usr/local/bin/serica ./seed
 

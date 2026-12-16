@@ -14,7 +14,7 @@ cd "$(dirname "$0")/../.." || exit 2
 exec python3 - <<'PY'
 import re, glob, sys
 
-d = open('seed/diag/diag.go', encoding='utf-8').read()
+d = open('archive/seed/diag/diag.go', encoding='utf-8').read()
 subs = [m.group(1) for m in re.finditer(r'\{"([^"]+)",\s*"E\d{4}"\}', d)]
 
 pats = [
@@ -24,7 +24,7 @@ pats = [
 ]
 
 bad = {}
-for f in glob.glob('seed/*/*.go'):
+for f in glob.glob('archive/seed/*/*.go'):
     if '/diag/' in f or f.endswith('_test.go'):
         continue
     s = open(f, encoding='utf-8').read()

@@ -10,7 +10,7 @@ BIN ?= ./serica
 all: build
 
 build:
-	$(GO) build -o $(BIN) ./seed
+	$(GO) build -o $(BIN) ./archive/seed
 
 test:
 	$(GO) test ./...
