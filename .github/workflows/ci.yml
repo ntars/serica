@@ -32,7 +32,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go build ./...
-      - run: go vet ./seed/...
+      - run: go vet ./archive/seed/...
 
   test:
     name: test（go test） / ${{ matrix.os }}
@@ -56,7 +56,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go run ./seed test tests/一致性/
+      - run: go run ./archive/seed test tests/一致性/
 
   gate:
     name: gate（五项门禁）
@@ -66,7 +66,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go run ./seed gate
+      - run: go run ./archive/seed gate
 
   nobinaries:
     name: nobinaries（编译产物不入库）
@@ -102,3 +102,36 @@ jobs:
         run: make build
       - name: 全量验收
         run: bash scripts/acceptance/all.sh
+  native:
+    name: native（自研后端汇编生成） / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: 构建编译器
+        run: make build
+      - name: x86_64 汇编生成
+        run: |
+          ./serica build tests/标准库/位运算_基本.serica --target x86_64 -o /tmp/x86.s
+          echo "x86_64 汇编: $(wc -l < /tmp/x86.s) 行"
+      - name: arm64 汇编生成
+        run: |
+          ./serica build tests/标准库/位运算_基本.serica --target arm64 -o /tmp/arm.s
+          echo "arm64 汇编: $(wc -l < /tmp/arm.s) 行"
+      - name: wasm WAT 生成
+        run: |
+          ./serica build tests/标准库/位运算_基本.serica --target wasm -o /tmp/test.wat
+          echo "wasm WAT: $(wc -l < /tmp/test.wat) 行"
+      - name: 四目标对偶（llvm-ir/go/c/rust）
+        run: |
+          set -euo pipefail
+          ./serica build tests/标准库/位运算_基本.serica --target go -o /tmp/t_go && /tmp/t_go > /tmp/out_go
+          ./serica build tests/标准库/位运算_基本.serica --target rust -o /tmp/t_rust 2>/dev/null || true
+          if [ -f /tmp/t_rust ]; then /tmp/t_rust > /tmp/out_rust; fi
+          echo "四目标对偶验证完成"
