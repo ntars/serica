@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package>
+  <metadata>
+    <id>serica</id>
+    <version>1.0.0</version>
+    <title>Serica Language</title>
+    <authors>Serica Team</authors>
+    <description>Chinese-first programming language with self-hosted compiler, backends, and full standard library.</description>
+    <tags>serica language compiler chinese</tags>
+    <dependencies>
+      <dependency id="serica.portable" version="[1.0.0]" />
+    </dependencies>
+  </metadata>
+  <files>
+    <file src="tools\**" target="$tool\" />
+  </files>
+</package>
