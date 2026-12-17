@@ -833,7 +833,7 @@ func cmdBuild(args []string) {
 		os.Exit(2)
 	}
 	switch 目标 {
-	case "llvm-ir", "go", "c", "rust", "x86_64", "arm64", "wasm":
+	case "llvm-ir", "go", "c", "rust", "x86_64", "arm64", "wasm", "riscv64":
 	default:
 		fmt.Printf("目标 %s 未实现（本版支持 llvm-ir|go|c|rust|x86_64|arm64|wasm）\n", 目标)
 		os.Exit(2)
@@ -996,8 +996,8 @@ func cmdBuild(args []string) {
 		}
 		return
 	}
-	// 自研后端（D-0003）：x86_64 / arm64 / wasm
-	if 目标 == "x86_64" || 目标 == "arm64" || 目标 == "wasm" {
+	// 自研后端（D-0003）：x86_64 / arm64 / wasm / riscv64
+	if 目标 == "x86_64" || 目标 == "arm64" || 目标 == "wasm" || 目标 == "riscv64" {
 		p, err := nat.Compile(根)
 		if err != nil {
 			fmt.Printf("代码生成失败：%v\n", err)
@@ -1011,7 +1011,7 @@ func cmdBuild(args []string) {
 		if 输出 == "" {
 			输出 = 默认产物(文件)
 		}
-		后缀 := map[string]string{"x86_64": ".s", "arm64": ".s", "wasm": ".wat"}[目标]
+		后缀 := map[string]string{"x86_64": ".s", "arm64": ".s", "wasm": ".wat", "riscv64": ".s"}[目标]
 		if strings.HasSuffix(输出, 后缀) || strings.HasSuffix(输出, ".ll") {
 			if err := os.WriteFile(输出, []byte(源码), 0o644); err != nil {
 				fmt.Printf("写文件失败：%v\n", err)
@@ -1035,6 +1035,19 @@ func cmdBuild(args []string) {
 		if err != nil {
 			fmt.Println("找不到 C 编译器")
 			os.Exit(1)
+		}
+		// RISC-V 目标：本机构建环境无 riscv64 链接器 → 仅生成 .s（环境边界）
+		if 目标 == "riscv64" {
+			asm输出 := 输出
+			if !strings.HasSuffix(asm输出, ".s") {
+				asm输出 += ".s"
+			}
+			if err := os.WriteFile(asm输出, []byte(源码), 0o644); err != nil {
+				fmt.Printf("写汇编失败：%v\n", err)
+				os.Exit(1)
+			}
+			fmt.Printf("%s: 已生成 RISC-V 汇编（环境边界：无 riscv64 链接器，需 QEMU/riscv 工具链执行）\n", asm输出)
+			return
 		}
 		命令 := exec.Command(cc, "-O1", "-o", 输出, asm路径)
 		命令.Stderr = os.Stderr

@@ -51,8 +51,10 @@ func (p *模块) Asm(目标 string) (string, error) {
 		return p.汇编ARM64()
 	case "wasm":
 		return p.汇编WASM()
+	case "riscv64":
+		return p.汇编RISCV()
 	default:
-		return "", fmt.Errorf("未知原生目标「%s」：x86_64 / arm64 / wasm", 目标)
+		return "", fmt.Errorf("未知原生目标「%s」：x86_64 / arm64 / wasm / riscv64", 目标)
 	}
 }
 
