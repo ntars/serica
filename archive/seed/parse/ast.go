@@ -740,3 +740,70 @@ type SystemStmt struct {
 }
 
 func (s *SystemStmt) StmtKind() string { return "系统调用" }
+
+// ===== UI DSL 段（一.4.1 / D-0018）=====
+
+// 界面段
+type UIWindowSection struct {
+	Span
+	Name   string // 界面：
+	Target string // 窗口名
+}
+
+func (s *UIWindowSection) SectionKind() string { return "界面" }
+
+// 组件段
+type UIComponentSection struct {
+	Span
+	Name    string // 组件：
+	Entries []UIComponentEntry
+}
+
+type UIComponentEntry struct {
+	Span
+	Name  string // 组件名
+	Attrs []UIAttr // 属性列表
+}
+
+type UIAttr struct {
+	Key   string
+	Value Expr
+}
+
+func (s *UIComponentSection) SectionKind() string { return "组件" }
+
+// 状态段
+type UIStateSection struct {
+	Span
+	Name    string // 状态：
+	Entries []UIStateEntry
+}
+
+type UIStateEntry struct {
+	Span
+	Name  string // 状态变量名
+	Type  string // 类型（整数/文本/真假…）
+	Init  Expr   // 初始值（可选）
+}
+
+func (s *UIStateSection) SectionKind() string { return "状态" }
+
+// 布局段
+type UILayoutSection struct {
+	Span
+	Name   string // 布局：
+	Kind   string // 横排/竖排/网格/层叠
+	Target string // 目标组件名（可选）
+}
+
+func (s *UILayoutSection) SectionKind() string { return "布局" }
+
+// 事件段
+type UIEventSection struct {
+	Span
+	Name   string // 事件：
+	Target string // 触发组件名
+	Handler []Statement // 处理语句
+}
+
+func (s *UIEventSection) SectionKind() string { return "事件" }

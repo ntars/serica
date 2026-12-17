@@ -770,6 +770,11 @@ func (l *Lexer) Tokenize() ([]Token, []Error) {
 
 		// 7. 汉字或 `_` → 内置名 / 词表 / 标识符
 		if isIdentStart(r) {
+			// UI DSL 段标签（行首优先匹配）
+			if tok, ok := l.UI段标签词(); ok {
+				l.tokens = append(l.tokens, *tok)
+				continue
+			}
 			if tok, ok := l.matchBuiltin(); ok {
 				l.tokens = append(l.tokens, *tok)
 				continue

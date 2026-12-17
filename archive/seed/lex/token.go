@@ -177,6 +177,13 @@ const (
 	// 协程（一.1.1 #6，2026-12-14 接入）
 	TOK_协程
 	TOK_让出
+
+	// UI DSL 段标签（一.4.1 / D-0018）
+	TOK_界面
+	TOK_组件
+	TOK_状态
+	TOK_布局
+	TOK_事件
 )
 
 func (t TokenType) String() string {
@@ -247,6 +254,16 @@ func (t TokenType) String() string {
 		return "协程："
 	case TOK_让出:
 		return "让出。"
+	case TOK_界面:
+		return "界面："
+	case TOK_组件:
+		return "组件："
+	case TOK_状态:
+		return "状态："
+	case TOK_布局:
+		return "布局："
+	case TOK_事件:
+		return "事件："
 	case TOK_真:
 		return "真"
 	case TOK_假:

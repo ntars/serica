@@ -252,6 +252,8 @@ var 段名表 = map[lex.TokenType]string{
 	lex.TOK_其他: "其他", lex.TOK_尝试: "尝试", lex.TOK_出错: "出错",
 	lex.TOK_收尾: "收尾", lex.TOK_并行: "并行", lex.TOK_系统: "系统", lex.TOK_外部: "外部",
 	lex.TOK_汇编: "汇编", lex.TOK_例: "例", lex.TOK_输出: "输出",
+	lex.TOK_界面: "界面", lex.TOK_组件: "组件", lex.TOK_状态: "状态",
+	lex.TOK_布局: "布局", lex.TOK_事件: "事件",
 }
 
 // 段序表：数值越小越靠前（§1.5.3）。
@@ -264,6 +266,7 @@ var 段序表 = map[lex.TokenType]int{
 	lex.TOK_规则: 10, lex.TOK_循环: 10, lex.TOK_匹配: 10, lex.TOK_尝试: 10,
 	lex.TOK_并行: 10, lex.TOK_系统: 10, lex.TOK_外部: 10, lex.TOK_汇编: 10,
 	lex.TOK_例: 11, lex.TOK_输出: 12,
+	lex.TOK_界面: 11, lex.TOK_组件: 11, lex.TOK_状态: 11, lex.TOK_布局: 11, lex.TOK_事件: 11,
 }
 
 var 段序名 = map[int]string{
@@ -363,6 +366,16 @@ func (p *Parser) parseSection() Section {
 		return p.parseExample()
 	case lex.TOK_输出:
 		return p.parseOutput()
+	case lex.TOK_界面:
+		return p.parseUIWindow()
+	case lex.TOK_组件:
+		return p.parseUIComponent()
+	case lex.TOK_状态:
+		return p.parseUIState()
+	case lex.TOK_布局:
+		return p.parseUILayout()
+	case lex.TOK_事件:
+		return p.parseUIEvent()
 	}
 	return nil
 }
@@ -2262,4 +2275,134 @@ func 扫例段IO(e Expr) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// ===== UI DSL 段解析（一.4.1 / D-0018）=====
+
+func (p *Parser) parseUIWindow() Section {
+	s := &UIWindowSection{Name: "界面"}
+	// 界面：<目标名>。
+	if !p.at(lex.TOK_句号) {
+		s.Target = p.current().Literal
+		p.next()
+	}
+	p.expect(lex.TOK_句号, "句号")
+	return s
+}
+
+func (p *Parser) parseUIComponent() Section {
+	s := &UIComponentSection{Name: "组件"}
+	// 组件：<名>〈<属性>=<值>...〉。
+	for !p.at(lex.TOK_段结束) {
+		if p.at(lex.TOK_句号) {
+			p.next()
+			continue
+		}
+		if p.at(lex.TOK_EOF) || isSectionKeyword(p.current().Type) {
+			break
+		}
+		入口 := UIComponentEntry{}
+		入口.Name = p.current().Literal
+		入口.Span = Span{Line: p.current().Line, Column: p.current().Column}
+		p.next()
+		// 属性（尖括号内）
+		for p.at(lex.TOK_尖括号开) {
+			p.next()
+			if p.at(lex.TOK_句号) {
+				p.next()
+				break
+			}
+			键 := p.current().Literal
+			p.next()
+			属性 := UIAttr{Key: 键}
+			// 属性值（跳过等号，取表达式）
+			if e := p.parseExpr(); e != nil {
+				属性.Value = e
+			}
+			入口.Attrs = append(入口.Attrs, 属性)
+			if p.at(lex.TOK_尖括号闭) {
+				p.next()
+			}
+		}
+		s.Entries = append(s.Entries, 入口)
+		p.expect(lex.TOK_句号, "句号")
+	}
+	return s
+}
+
+func (p *Parser) parseUIState() Section {
+	s := &UIStateSection{Name: "状态"}
+	for !p.at(lex.TOK_段结束) {
+		if p.at(lex.TOK_句号) {
+			p.next()
+			continue
+		}
+		if p.at(lex.TOK_EOF) || isSectionKeyword(p.current().Type) {
+			break
+		}
+		入口 := UIStateEntry{}
+		入口.Name = p.current().Literal
+		入口.Span = Span{Line: p.current().Line, Column: p.current().Column}
+		p.next()
+		// 类型〈...〉
+		if p.at(lex.TOK_尖括号开) {
+			p.next()
+			入口.Type = p.current().Literal
+			p.next()
+			p.expect(lex.TOK_尖括号闭, "尖括号闭")
+		}
+		// 初始值（记为）
+		if p.at(lex.TOK_记为) {
+			p.next()
+			if e := p.parseExpr(); e != nil {
+				入口.Init = e
+			}
+		}
+		s.Entries = append(s.Entries, 入口)
+		p.expect(lex.TOK_句号, "句号")
+	}
+	return s
+}
+
+func (p *Parser) parseUILayout() Section {
+	s := &UILayoutSection{Name: "布局"}
+	// 布局：<方式>〈<目标>〉。
+	if !p.at(lex.TOK_句号) {
+		s.Kind = p.current().Literal
+		p.next()
+	}
+	if p.at(lex.TOK_尖括号开) {
+		p.next()
+		s.Target = p.current().Literal
+		p.next()
+		p.expect(lex.TOK_尖括号闭, "尖括号闭")
+	}
+	p.expect(lex.TOK_句号, "句号")
+	return s
+}
+
+func (p *Parser) parseUIEvent() Section {
+	s := &UIEventSection{Name: "事件"}
+	// 事件：<触发>，<处理语句...>。
+	if !p.at(lex.TOK_句号) {
+		s.Target = p.current().Literal
+		p.next()
+	}
+	// 处理语句（逗号分隔）
+	for !p.at(lex.TOK_句号) {
+		if p.at(lex.TOK_EOF) || isSectionKeyword(p.current().Type) {
+			break
+		}
+		if stmt, ok := p.parseStatement(); ok && stmt != nil {
+			s.Handler = append(s.Handler, stmt)
+		} else {
+			p.next()
+		}
+		if p.at(lex.TOK_逗号) {
+			p.next()
+			continue
+		}
+	}
+	p.expect(lex.TOK_句号, "句号")
+	return s
 }
