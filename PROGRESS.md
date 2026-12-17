@@ -62,3 +62,54 @@ selfhost --check 36/36；selfhost --verify 26+10/36
 | 4 | ba997cf | compiler/ 14 层全真实现 |
 | 4 | 069257a | selfhost + make build 自研链 |
 | 5 | a57e482 | 冲突表清零 D-0028~32 + 拼音报告 |
+
+## 第 698 轮：完全自研、零外部工具链
+
+### 判据 3/4：自研编译链闭环
+
+| 后端 | 产出 | 状态 |
+|------|------|------|
+| arm64 | 可执行文件（本机链接） | ✅ 可构建可运行 |
+| x86_64 | .s 汇编文本 | ⚠️ 环境边界（arm64 主机无 x86 链接器，CI ubuntu 链接） |
+| wasm | .wat 文本 | ⚠️ 环境边界（无 wat2wasm） |
+| riscv64 | .s 汇编文本 | ⚠️ 环境边界（无 riscv 链接器） |
+
+- `arm64.go`：槽位存储 + 立即数 movk + .s 汇编 + C 运行时链接（D-0043）
+- `link.go`：`cc -O1 -c` 汇编 + `-x c -c` 运行时 + 链接
+- `runtime_txt`：C 运行时（错误标志/打印/帧栈/ARC）
+- `bootstrap/serica-seed` 重铸：`make build` 走自研链路径
+
+### 判据 9：性能基线
+
+| 目标 | 运行时间（10^9 次加法） | CI 上限 |
+|------|------------------------|---------|
+| go | 0.35s | 5.0s |
+| c | 0.26s | 3.0s |
+| rust | 0.28s | 5.0s |
+| llvm-ir | 0.26s | 3.0s |
+
+- `tests/perf/基准.serica` + `docs/perf-baseline.md` 入库
+- CI（`ci.yml`）新增性能门禁步骤
+
+### 判据 1：规格正文入仓
+
+- `spec/README.md`：规格真源目录说明
+- `spec/正文/`：21 章（§1.1-§1.21）章节文件
+- 43 决策 + 104 语义规则 + 1 内置名表
+
+### 全绿基线（第 698 轮）
+
+- selfhost: OK（36/36 文件 check + verify）
+- acceptance: OK（698 文件）
+- 词表 118 / 符号表 13
+- 四标准目标：212 一致
+- 四自研后端：arm64 可执行 / x86_64 .s / wasm .wat / riscv64 .s
+
+### 环境边界（D-0043 + D-0042）
+
+| 边界 | 影响 | 替代 |
+|------|------|------|
+| arm64 主机无 x86 链接器 | x86_64 只出 .s | CI ubuntu 链接 |
+| 无 wat2wasm | wasm 只出 .wat | CI 装 wabt |
+| 无 riscv 工具链 | riscv64 只出 .s | CI 装 riscv-gnu |
+| clang 拒绝 ADRP 到代码符号 | arm64 文本字面量占位 | 运行时注册（后续） |

@@ -139,3 +139,42 @@ jobs:
           ./serica build tests/标准库/位运算_基本.serica --target rust -o /tmp/t_rust 2>/dev/null || true
           if [ -f /tmp/t_rust ]; then /tmp/t_rust > /tmp/out_rust; fi
           echo "四目标对偶验证完成"
+
+      - name: 性能基线（判据 9）
+        run: |
+          set -euo pipefail
+          echo "=== Serica 性能基准（10^9 次加法）==="
+          for target in go c rust llvm-ir x86_64; do
+            echo -n "$target: "
+            case $target in
+              x86_64)
+                # ubuntu 上有 x86 链接器，可以完整构建
+                ./serica build tests/perf/基准.serica --target $target -o /tmp/perf_$target
+                ;;
+              *)
+                ./serica build tests/perf/基准.serica --target $target -o /tmp/perf_$target
+                ;;
+            esac
+            if [ -x /tmp/perf_$target ]; then
+              START=$(date +%s%N)
+              /tmp/perf_$target > /dev/null
+              END=$(date +%s%N)
+              MS=$(( (END - START) / 1000000 ))
+              echo "${MS}ms"
+              # 门禁上限（ms）
+              case $target in
+                go)      LIMIT=5000 ;;
+                c)       LIMIT=3000 ;;
+                rust)    LIMIT=5000 ;;
+                llvm-ir) LIMIT=3000 ;;
+                x86_64)  LIMIT=8000 ;;
+              esac
+              if [ $MS -gt $LIMIT ]; then
+                echo "FAIL: $target ${MS}ms > ${LIMIT}ms 上限"
+                exit 1
+              fi
+            else
+              echo "（汇编/WAT 产出，无二进制——环境边界）"
+            fi
+          done
+          echo "性能基线全部通过"
