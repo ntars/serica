@@ -261,21 +261,21 @@ func (f *函数) 发指令ARM64(b *strings.Builder, 条 *指令, i int, 槽位 m
 		推标签() // 循环开始标签
 		推标签() // 循环结束标签
 		号 := 标签栈[len(标签栈)-2]
-		fmt.Fprintf(b, "Lloop%d:\n  /* DBG loop stack=%v */\n", 号, 标签栈)
+		fmt.Fprintf(b, "Lloop%d:\n", 号)
 	case "loopcheck":
 		来源 := 取操作数(b, 条.ArgA, "x9", 槽位)
 		号 := 标签栈[len(标签栈)-1] // 循环结束标签
-		fmt.Fprintf(b, "  /* DBG loopcheck stack=%v */\n  cbz %s, Lloopend%d\n", 标签栈, 来源, 号)
+		fmt.Fprintf(b, "  cbz %s, Lloopend%d\n", 来源, 号)
 	case "loopend":
 		结束号 := 弹标签()
 		开始号 := 弹标签()
-		fmt.Fprintf(b, "  /* DBG loopend start=%d end=%d stack=%v */\n  b Lloop%d\n.Lloopend%d:\n", 开始号, 结束号, 标签栈, 开始号, 结束号)
+		fmt.Fprintf(b, "  b Lloop%d\nLloopend%d:\n", 开始号, 结束号)
 	case "break":
 		号 := 标签栈[len(标签栈)-1] // 循环结束标签
-		fmt.Fprintf(b, "  /* DBG break stack=%v */\n  b Lloopend%d\n", 标签栈, 号)
+		fmt.Fprintf(b, "  b Lloopend%d\n", 号)
 	case "continue":
 		号 := 标签栈[len(标签栈)-2] // 循环开始标签
-		fmt.Fprintf(b, "  /* DBG cont stack=%v */\n  b Lloop%d\n", 标签栈, 号)
+		fmt.Fprintf(b, "  b Lloop%d\n", 号)
 	case "ret":
 		来源 := 取操作数(b, 条.ArgA, "x9", 槽位)
 		fmt.Fprintf(b, "  mov x0, %s\n", 来源)
