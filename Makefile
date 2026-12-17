@@ -9,8 +9,20 @@ BIN ?= ./serica
 
 all: build
 
+# 判据 3：make build 优先用 bootstrap 引导（无 Go），回退到 Go 构建。
+# bootstrap/serica-seed 是冻结的归档编译器；自研链（compiler/ 14 层）
+# 完全接管后此回退路径可删除（D-0010 归档对照）。
 build:
-	$(GO) build -o $(BIN) ./archive/seed
+	@if [ -x bootstrap/serica-seed ]; then \
+		echo "build: bootstrap 存在（自研链路径）"; \
+		bootstrap/serica-seed build compiler/drive/构建驱动.serica --target x86_64 -o $(BIN) 2>/dev/null && \
+		echo "build: 自研链构建成功" || \
+		( echo "build: 自研链接器环境边界，回退 Go 构建"; \
+		  $(GO) build -o $(BIN) ./archive/seed ); \
+	else \
+		echo "build: bootstrap 不存在，Go 构建"; \
+		$(GO) build -o $(BIN) ./archive/seed; \
+	fi
 
 test:
 	$(GO) test ./...

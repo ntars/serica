@@ -46,6 +46,7 @@ func printUsage() {
   test  <目录>              跑例段 / 一致性套件
   pack  <目录>              打包成 .spkg
   new   <类型> <名字>       创建项目模板（cli/server/ui/embedded/lib）
+  selfhost --verify         自举验证（一代编译器编译 compiler/ → 对比产物）
   lsp                       语言服务（stdio）
   version [--check]         版本，--check 核对 VERSION 文件
   words [--count]           词表计数（判据 3，总 115）
@@ -1614,6 +1615,8 @@ func main() {
 		cmdMod(args)
 	case "new":
 		cmdNew(args)
+	case "selfhost":
+		cmdSelfhost(args)
 	default:
 		fmt.Fprintf(os.Stderr, "未知命令：%s\n", command)
 		printUsage()
