@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"serica/archive/seed/emit"
 	"serica/archive/seed/sir"
@@ -180,10 +181,19 @@ func 是变量(s string) bool {
 	if s == "" || strings.HasPrefix(s, "%") || strings.HasPrefix(s, "-") {
 		return false
 	}
+	if 是数字(s) || strings.HasPrefix(s, ".L") {
+		return false
+	}
 	if strings.HasPrefix(s, "t") {
 		return true
 	}
-	return s[0] > 127
+	// ASCII 字母开头（拼音表：jia/yi/bing...）
+	if c := rune(s[0]); c >= 'a' && c <= 'z' {
+		return true
+	}
+	// 中文：首 rune > 127
+	r, _ := utf8.DecodeRuneInString(s)
+	return r > 127
 }
 
 func 是数字(s string) bool {
@@ -199,6 +209,8 @@ func 是数字(s string) bool {
 }
 
 // 汇编X86 把三地址程序落成 x86_64 汇编（SysV + linear-scan）。
+// macOS 环境边界（D-0043）：arm64 主机上的 clang 拒绝 x86_64 .s 输入，
+// 因此 x86_64 目标只产出 .s 文本（CI ubuntu 上有 x86 链接器时才链接）。
 func (p *模块) 汇编X86() (string, error) {
 	var b strings.Builder
 	b.WriteString("# Serica 自研后端 x86_64 汇编（D-0003）\n.text\n")
@@ -210,7 +222,7 @@ func (p *模块) 汇编X86() (string, error) {
 		}
 		f.发X86(&b)
 	}
-	b.WriteString("\n.global main\nmain:\n  call rule\n  movq %rax, %rdi\n  call rt_print_i64\n  call rt_err_fatal\n  movl $0, %eax\n  ret\n")
+	b.WriteString("\n.global main\nmain:\n  call rule\n  movq %rax, %rdi\n  call rt_print_i64\n  call rt_err_fatal\n  xorl %eax, %eax\n  ret\n")
 	return b.String(), nil
 }
 
@@ -437,329 +449,10 @@ func (p *模块) 汇编ARM64() (string, error) {
 		}
 		f.发ARM64(&b)
 	}
-	b.WriteString("\n.globl _main\n_main:\n  sub sp, sp, #32\n  stp x29, x30, [sp, #16]\n  add x29, sp, #16\n  bl _rule\n  ldp x29, x30, [sp, #16]\n  add sp, sp, #32\n  mov x0, #0\n  ret\n")
-	// rt 运行时 stub（完整实现需要链接 seed/rt/ 的 C 模板）
-	b.WriteString("\n.globl _rt_print_i64\nrt_print_i64:\n  mov x0, #0\n  ret\n")
-	b.WriteString(".globl _rt_print_text\n_rt_print_text:\n  ret\n")
-	b.WriteString(".globl _rt_print_f64\n_rt_print_f64:\n  ret\n")
-	b.WriteString(".globl _rt_print_bool\n_rt_print_bool:\n  ret\n")
-	b.WriteString(".globl _rt_print_textln\n_rt_print_textln:\n  ret\n")
-	b.WriteString(".globl _rt_err_peek\n_rt_err_peek:\n  mov x0, #0\n  ret\n")
-	b.WriteString(".globl _rt_err_fatal\n_rt_err_fatal:\n  ret\n")
-	b.WriteString(".globl _rt_text_lit\n_rt_text_lit:\n  mov x0, #0\n  ret\n")
+	b.WriteString("\n.globl _main\n_main:\n  sub sp, sp, #32\n  stp x29, x30, [sp, #16]\n  add x29, sp, #16\n  bl _rule\n  bl _rt_print_i64\n  ldp x29, x30, [sp, #16]\n  add sp, sp, #32\n  ret\n")
+	// 运行时符号在 runtime.c 里提供（cc -c 编译成 runtime.o 一起链接）。
+	// 这里不再写 stub——stub 的 mov x0,#0 会被链接器优先，盖掉真运行时。
 	return b.String(), nil
-}
-
-func (f *函数) 发ARM64(b *strings.Builder) {
-	寄存器 := []寄存器{
-		{名: "x19", 当前: -1},
-		{名: "x20", 当前: -1},
-		{名: "x21", 当前: -1},
-		{名: "x22", 当前: -1},
-		{名: "x23", 当前: -1},
-		{名: "x24", 当前: -1},
-		{名: "x25", 当前: -1},
-		{名: "x26", 当前: -1},
-		{名: "x27", 当前: -1},
-		{名: "x28", 当前: -1},
-	}
-	区间表 := map[string]*区间{}
-	for i, 条 := range f.Insts {
-		if 条.ArgA != "" && 是变量(条.ArgA) {
-			如果 := 区间表[条.ArgA]
-			if 如果 == nil {
-				区间表[条.ArgA] = &区间{名: 条.ArgA, 始: i, 终: i}
-			} else {
-				如果.终 = i
-			}
-		}
-		for _, 操 := range []string{条.ArgB, 条.ArgC} {
-			if 操 != "" && 是变量(操) {
-				如果 := 区间表[操]
-				if 如果 == nil {
-					区间表[操] = &区间{名: 操, 始: i, 终: i}
-				} else if 如果.终 < i {
-					如果.终 = i
-				}
-			}
-		}
-		for _, 操 := range 条.Args {
-			if 操 != "" && 是变量(操) {
-				如果 := 区间表[操]
-				if 如果 == nil {
-					区间表[操] = &区间{名: 操, 始: i, 终: i}
-				} else if 如果.终 < i {
-					如果.终 = i
-				}
-			}
-		}
-	}
-	var 排序 []string
-	for 名 := range 区间表 {
-		排序 = append(排序, 名)
-	}
-	sort.Slice(排序, func(i, j int) bool {
-		return 区间表[排序[i]].始 < 区间表[排序[j]].始
-	})
-	寄存器映射 := map[string]string{}
-	for _, 名 := range 排序 {
-		区 := 区间表[名]
-		找到 := false
-		for j := range 寄存器 {
-			if 寄存器[j].当前 < 区.始 {
-				寄存器[j].当前 = 区.终
-				寄存器[j].占用 = 名
-				寄存器映射[名] = 寄存器[j].名
-				找到 = true
-				break
-			}
-		}
-		if !找到 {
-			最老 := -1
-			最老终 := -1
-			for j := range 寄存器 {
-				if 最老 < 0 || 寄存器[j].当前 < 最老终 {
-					最老 = j
-					最老终 = 寄存器[j].当前
-				}
-			}
-			if 最老 >= 0 && 最老终 < 区.始 {
-				if 寄存器[最老].占用 != "" {
-					delete(寄存器映射, 寄存器[最老].占用)
-				}
-				寄存器[最老].当前 = 区.终
-				寄存器[最老].占用 = 名
-				寄存器映射[名] = 寄存器[最老].名
-			}
-		}
-	}
-	槽位 := map[string]int{}
-	偏移 := 0
-	// 只为 f.Locals 里的变量分配槽位（临时值 t* 由寄存器分配处理）
-	for _, 局 := range f.Locals {
-		if _, 有 := 寄存器映射[局.Key]; !有 {
-			槽位[局.Key] = 偏移
-			偏移 += 8
-		}
-	}
-	// 参数也用槽位
-	for _, 参 := range f.Params {
-		if _, 有 := 寄存器映射[参.Key]; !有 {
-			槽位[参.Key] = 偏移
-			偏移 += 8
-		}
-	}
-	// 临时值 t*：不分配槽位（寄存器分配应该处理它们）
-	// 但如果寄存器分配没给它们寄存器，就用一个大偏移兜底
-	for i := 0; i < 16; i++ {
-		名 := fmt.Sprintf("t%d", i)
-		if _, 有 := 寄存器映射[名]; !有 {
-			槽位[名] = 偏移
-			偏移 += 8
-		}
-	}
-	// 动态帧大小：64（帧指针）+ 槽位数量 × 8，至少 64，16 字节对齐
-	最大偏移 := 0
-	for _, 偏移 := range 槽位 {
-		if 偏移 > 最大偏移 {
-			最大偏移 = 偏移
-		}
-	}
-	帧大小 := 64 + (最大偏移 - 56)
-	if 帧大小 < 64 {
-		帧大小 = 64
-	}
-	帧大小 = (帧大小 + 15) &^ 15
-	if 帧大小 < 80 {
-		帧大小 = 80
-	}
-	f.帧大小 = 帧大小
-	fmt.Fprintf(b, "\n.globl _%s\n_%s:\n  sub sp, sp, #%d\n  stp x29, x30, [sp, #%d]\n  add x29, sp, #%d\n", f.Name, f.Name, 帧大小, 帧大小, 帧大小)
-	参数寄存器 := []string{"x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7"}
-	for j, 参 := range f.Params {
-		if j < len(参数寄存器) {
-			寄存器映射[参.Key] = 参数寄存器[j]
-		} else {
-			偏移参 := 8 + (j-8)*8
-			if _, 有 := 槽位[参.Key]; !有 {
-				槽位[参.Key] = 偏移参
-			}
-		}
-	}
-	for i := range f.Insts {
-		f.发指令ARM64(b, &f.Insts[i], i, 寄存器映射, 槽位)
-	}
-	// 注意：不在这里加尾声——ret 指令自己负责恢复帧
-}
-
-func (f *函数) 发指令ARM64(b *strings.Builder, 条 *指令, i int, 寄存器映射 map[string]string, 槽位 map[string]int) {
-	switch 条.Op {
-	case "decl":
-		fmt.Fprintf(b, "  mov x0, #0\n  str x0, [%s]\n", f.寻址ARM64(条.ArgA, 寄存器映射, 槽位))
-	case "assign":
-		if 是数字(条.ArgB) {
-			fmt.Fprintf(b, "  mov x0, #%s\n  str x0, [%s]\n", 条.ArgB, f.寻址ARM64(条.ArgA, 寄存器映射, 槽位))
-		} else {
-			fmt.Fprintf(b, "  ldr x0, [%s]\n  str x0, [%s]\n", f.寻址ARM64(条.ArgB, 寄存器映射, 槽位), f.寻址ARM64(条.ArgA, 寄存器映射, 槽位))
-		}
-	case "bin":
-		操作符 := 条.ArgB
-		if len(条.Args) < 2 {
-			fmt.Fprintf(b, "  /* unimpl bin: %s */\n", 操作符)
-			break
-		}
-		左, 右 := 条.Args[0], 条.Args[1]
-		switch 操作符 {
-		case "add", "plus":
-			fmt.Fprintf(b, "  ldr x0, [%s]\n  ldr x1, [%s]\n  add x0, x0, x1\n  str x0, [%s]\n", f.寻址ARM64(左, 寄存器映射, 槽位), f.寻址ARM64(右, 寄存器映射, 槽位), f.寻址ARM64(条.ArgA, 寄存器映射, 槽位))
-		case "sub", "minus":
-			fmt.Fprintf(b, "  ldr x0, [%s]\n  ldr x1, [%s]\n  sub x0, x0, x1\n  str x0, [%s]\n", f.寻址ARM64(左, 寄存器映射, 槽位), f.寻址ARM64(右, 寄存器映射, 槽位), f.寻址ARM64(条.ArgA, 寄存器映射, 槽位))
-		case "mul":
-			fmt.Fprintf(b, "  ldr x0, [%s]\n  ldr x1, [%s]\n  mul x0, x0, x1\n  str x0, [%s]\n", f.寻址ARM64(左, 寄存器映射, 槽位), f.寻址ARM64(右, 寄存器映射, 槽位), f.寻址ARM64(条.ArgA, 寄存器映射, 槽位))
-		case "div":
-			fmt.Fprintf(b, "  ldr x0, [%s]\n  ldr x1, [%s]\n  sdiv x0, x0, x1\n  str x0, [%s]\n", f.寻址ARM64(左, 寄存器映射, 槽位), f.寻址ARM64(右, 寄存器映射, 槽位), f.寻址ARM64(条.ArgA, 寄存器映射, 槽位))
-		}
-	case "cmp":
-		比较符 := 条.ArgB
-		if len(条.Args) < 2 {
-			fmt.Fprintf(b, "  /* unimpl cmp: %s */\n", 比较符)
-			break
-		}
-		左, 右 := 条.Args[0], 条.Args[1]
-		fmt.Fprintf(b, "  ldr x0, [%s]\n  ldr x1, [%s]\n  cmp x0, x1\n", f.寻址ARM64(左, 寄存器映射, 槽位), f.寻址ARM64(右, 寄存器映射, 槽位))
-		switch 比较符 {
-		case "lt":
-			b.WriteString("  cset x0, lt\n")
-		case "le":
-			b.WriteString("  cset x0, le\n")
-		case "gt":
-			b.WriteString("  cset x0, gt\n")
-		case "ge":
-			b.WriteString("  cset x0, ge\n")
-		case "eq":
-			b.WriteString("  cset x0, eq\n")
-		case "ne":
-			b.WriteString("  cset x0, ne\n")
-		}
-		fmt.Fprintf(b, "  str x0, [%s]\n", f.寻址ARM64(条.ArgA, 寄存器映射, 槽位))
-	case "if":
-		fmt.Fprintf(b, "  ldr x0, [%s]\n  cbz x0, .endif_%d\n", f.寻址ARM64(条.ArgA, 寄存器映射, 槽位), i)
-	case "else":
-		fmt.Fprintf(b, "  b .endif_%d\n", i)
-	case "endif":
-		fmt.Fprintf(b, ".endif_%d:\n", i)
-	case "loop":
-		fmt.Fprintf(b, ".loop_%d:\n", i)
-	case "loopcheck":
-		fmt.Fprintf(b, "  ldr x0, [%s]\n  cbz x0, .loopend_%d\n", f.寻址ARM64(条.ArgA, 寄存器映射, 槽位), i)
-	case "loopend":
-		fmt.Fprintf(b, "  b .loop_%d\n.loopend_%d:\n", i, i)
-	case "break":
-		fmt.Fprintf(b, "  b .loopend_%d\n", i)
-	case "continue":
-		fmt.Fprintf(b, "  b .loop_%d\n", i)
-	case "ret":
-		fmt.Fprintf(b, "  ldr x0, [%s]\n  ldp x29, x30, [sp, #%d]\n  add sp, sp, #%d\n  ret\n", f.寻址ARM64(条.ArgA, 寄存器映射, 槽位), f.帧大小, f.帧大小)
-	case "retunit", "retzero":
-		fmt.Fprintf(b, "  mov x0, #0\n  ldp x29, x30, [sp, #%d]\n  add sp, sp, #%d\n  ret\n", f.帧大小, f.帧大小)
-	case "call":
-		参数寄存器 := []string{"x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7"}
-		for j, 参 := range 条.Args {
-			if j < len(参数寄存器) {
-				fmt.Fprintf(b, "  ldr %s, [%s]\n", 参数寄存器[j], f.寻址ARM64(参, 寄存器映射, 槽位))
-			}
-		}
-		fmt.Fprintf(b, "  bl _%s\n", 条.ArgB)
-		if 条.ArgA != "" {
-			fmt.Fprintf(b, "  str x0, [%s]\n", f.寻址ARM64(条.ArgA, 寄存器映射, 槽位))
-		}
-	case "errcheck":
-		fmt.Fprintf(b, "  bl rt_err_peek\n  cbz x0, .ok_%d\n  ret\n.ok_%d:\n", i, i)
-	case "textlit":
-		if 条.ArgA != "" {
-			// 字符串字面量：需要 .data 段标签 + 链接器支持，本阶段降级为空操作
-			fmt.Fprintf(b, "  /* textlit %s (未实现) */\n", 条.ArgB)
-		}
-	case "printi64":
-		fmt.Fprintf(b, "  ldr x0, [%s]\n  bl rt_print_i64\n", f.寻址ARM64(条.ArgA, 寄存器映射, 槽位))
-	case "printtext":
-		fmt.Fprintf(b, "  ldr x0, [%s]\n  bl rt_print_text\n", f.寻址ARM64(条.ArgA, 寄存器映射, 槽位))
-	default:
-		fmt.Fprintf(b, "  /* unimpl: %s */\n", 条.Op)
-	}
-}
-
-func (f *函数) 寻址ARM64(操作数 string, 寄存器映射 map[string]string, 槽位 map[string]int) string {
-	if 操作数 == "" {
-		return "x29, #0"
-	}
-	// 寄存器映射不用于内存操作——所有变量用栈槽
-	if 偏移, 有 := 槽位[操作数]; 有 {
-		if 偏移 == 0 {
-			return "x29, #0"
-		}
-		return fmt.Sprintf("x29, #-%d", 偏移)
-	}
-	if 是数字(操作数) {
-		return "x0"
-	}
-	return "x29, #0"
-}
-
-// 汇编WASM 把三地址程序落成 WebAssembly 文本格式（WAT）。
-// 最小实现：支持 decl/assign/bin/cmp/if/else/endif/loop/loopcheck/loopend/break/continue/ret/call/print 指令。
-// 变量映射：参数 → local 0..N-1，局部变量 → local N..，临时 t0..t15 → local 后。
-func (p *模块) 汇编WASM() (string, error) {
-	var b strings.Builder
-	b.WriteString("(module\n")
-	// 导入 printf（用于 print 指令）
-	b.WriteString("  (import \"env\" \"printf\" (func $printf (param i32)))\n")
-	for _, f0 := range p.Fns {
-		f := &函数{FuncProgram: f0}
-		if f.IsExt {
-			continue
-		}
-		f.发WASM(&b)
-	}
-	// main：调 rule，返回 0
-	b.WriteString("\n(func $main (export \"_start\")\n")
-	b.WriteString("  call $rule\n  drop\n  (i32.const 0)\n  return\n)\n")
-	b.WriteString(")\n")
-	return b.String(), nil
-}
-
-// wasm 局部变量槽：参数 0..P-1，局部 P..P+L-1，临时 P+L..
-func (f *函数) wasm局部槽() map[string]int {
-	槽 := map[string]int{}
-	参数数 := len(f.Params)
-	for j, 参 := range f.Params {
-		槽[参.Key] = j
-	}
-	for j, 局 := range f.Locals {
-		槽[局.Key] = 参数数 + j
-	}
-	for i := 0; i < 16; i++ {
-		名 := fmt.Sprintf("t%d", i)
-		槽[名] = 参数数 + len(f.Locals) + i
-	}
-	return 槽
-}
-
-func (f *函数) wasm地址(b *strings.Builder, 操作数 string, 槽 map[string]int) {
-	if 操作数 == "" {
-		b.WriteString("(i32.const 0)\n")
-		return
-	}
-	if 是数字(操作数) {
-		fmt.Fprintf(b, "(i32.const %s)\n", 操作数)
-		return
-	}
-	if 偏移, 有 := 槽[操作数]; 有 {
-		fmt.Fprintf(b, "(local.get %d)\n", 偏移)
-		return
-	}
-	// 全局或未知：当作 local 0
-	b.WriteString("(local.get 0)\n")
 }
 
 func (f *函数) 发WASM(b *strings.Builder) {
@@ -893,4 +586,78 @@ func (f *函数) 发指令WASM(b *strings.Builder, 条 *指令, i int, 槽 map[s
 		b.WriteString("(i32.const 0)\n")
 	default:
 	}
+}
+
+// wasm局部槽：WASM 函数的局部变量槽位映射（参数→0..n-1，局部→n..，临时 t* 顺延）。
+func (f *函数) wasm局部槽() map[string]int {
+	槽 := map[string]int{}
+	位 := 0
+	for _, 参 := range f.Params {
+		槽[参.Key] = 位
+		位++
+	}
+	for _, 局 := range f.Locals {
+		槽[局.Key] = 位
+		位++
+	}
+	for i := 0; i < 16; i++ {
+		槽[fmt.Sprintf("t%d", i)] = 位
+		位++
+	}
+	return 槽
+}
+
+// wasm地址：把操作数加载到 WASM 值栈。
+func (f *函数) wasm地址(b *strings.Builder, 操作数 string, 槽 map[string]int) {
+	if 操作数 == "" {
+		b.WriteString("(i32.const 0)\n")
+		return
+	}
+	if 是数字(操作数) {
+		fmt.Fprintf(b, "(i32.const %s)\n", 操作数)
+		return
+	}
+	if 是立即数(操作数) {
+		值 := 操作数到数(操作数)
+		fmt.Fprintf(b, "(i32.const %d)\n", 值)
+		return
+	}
+	if 是变量(操作数) {
+		if 位, 有 := 槽[操作数]; 有 {
+			fmt.Fprintf(b, "(local.get %d)\n", 位)
+			return
+		}
+	}
+	fmt.Fprintf(b, "(i32.const 0)\n")
+}
+
+// 汇编WASM 把三地址程序落成 WAT 文本（D-0003）。
+func (p *模块) 汇编WASM() (string, error) {
+	var b strings.Builder
+	b.WriteString("(module\n")
+	for _, f0 := range p.Fns {
+		f := &函数{FuncProgram: f0}
+		if f.IsExt {
+			参数数 := len(f.Params)
+			fmt.Fprintf(&b, "(func $%s (export \"%s\")", f.Name, f.Name)
+			for j := 0; j < 参数数; j++ {
+				b.WriteString(" (param i32)")
+			}
+			fmt.Fprintf(&b, " (result i32)\n(i32.const 0)\nreturn)\n")
+			continue
+		}
+		f.发WASM(&b)
+	}
+	// main 包装
+	b.WriteString("(func $main (export \"_start\")\n  call $rule\n  drop\n)")
+	// 运行时 stub（wasm 目标：host 提供，这里只声明 import）
+	b.WriteString("\n(import \"env\" \"rt_print_i64\" (func $rt_print_i64 (param i32)))\n")
+	b.WriteString("(import \"env\" \"rt_print_text\" (func $rt_print_text (param i32)))\n")
+	b.WriteString("(import \"env\" \"rt_print_f64\" (func $rt_print_f64 (param i32)))\n")
+	b.WriteString("(import \"env\" \"rt_print_bool\" (func $rt_print_bool (param i32)))\n")
+	b.WriteString("(import \"env\" \"rt_print_textln\" (func $rt_print_textln (param i32)))\n")
+	b.WriteString("(import \"env\" \"rt_err_peek\" (func $rt_err_peek (result i32)))\n")
+	b.WriteString("(import \"env\" \"rt_err_fatal\" (func $rt_err_fatal))\n")
+	b.WriteString("\n)")
+	return b.String(), nil
 }

@@ -1,0 +1,23 @@
+#include <unistd.h>
+#include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+static long err_flag = 0;
+static void wa(const char *s, long n) { long d = 0; while (d < n) { long k = (long)write(1, s + d, n - d); if (k <= 0) break; d += k; } }
+long rt_err_peek(void) { return err_flag; }
+void rt_raise(const char *m) { if (m && *m) err_flag = 1; }
+void rt_err_fatal(void) { if (!err_flag) return; wa("ERR\n", 4); exit(1); }
+void rt_print_i64(long v) { char b[32]; int n = snprintf(b, sizeof b, "%ld", v); wa(b, n); }
+void rt_print_text(const char *s) { if (!s) s = ""; wa(s, strlen(s)); }
+void rt_print_textln(const char *s) { rt_print_text(s); wa("\n", 1); }
+void rt_print_f64(double f) { char b[64]; int n = snprintf(b, sizeof b, "%g", f); wa(b, n); }
+void rt_print_bool(long v) { rt_print_text(v ? "真" : "假"); }
+void rt_push_frame(const char *n) {}
+void rt_pop_clean(void) {}
+void rt_retain(void *p) {}
+void rt_release(void *p) {}
+const char *rt_text_lit(const char *s) { return s; }
+int rt_read_text(char *buf, long cap) { long n = read(0, buf, cap > 0 ? cap - 1 : 0); buf[n < 0 ? 0 : n] = 0; return (int)(n < 0 ? 0 : n); }
+long rt_now(void) { return (long)time(0); }
+void rt_sleep_ms(long ms) { struct timespec ts = {ms / 1000, (ms % 1000) * 1000000L}; while (nanosleep(&ts, &ts) != 0) {} }

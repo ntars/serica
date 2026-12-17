@@ -1021,22 +1021,6 @@ func cmdBuild(args []string) {
 			fmt.Printf("%s: 已生成 %s 汇编\n", 输出, 目标)
 			return
 		}
-		临时, err := os.MkdirTemp("", "serica-nat-")
-		if err != nil {
-			fmt.Printf("建临时目录失败：%v\n", err)
-			os.Exit(1)
-		}
-		defer os.RemoveAll(临时)
-		asm路径 := filepath.Join(临时, "prog.s")
-		if err := os.WriteFile(asm路径, []byte(源码), 0o644); err != nil {
-			fmt.Printf("写汇编失败：%v\n", err)
-			os.Exit(1)
-		}
-		cc, err := exec.LookPath("cc")
-		if err != nil {
-			fmt.Println("找不到 C 编译器")
-			os.Exit(1)
-		}
 		// RISC-V 目标：本机构建环境无 riscv64 链接器 → 仅生成 .s（环境边界）
 		if 目标 == "riscv64" {
 			asm输出 := 输出
@@ -1050,10 +1034,36 @@ func cmdBuild(args []string) {
 			fmt.Printf("%s: 已生成 RISC-V 汇编（环境边界：无 riscv64 链接器，需 QEMU/riscv 工具链执行）\n", asm输出)
 			return
 		}
-		命令 := exec.Command(cc, "-O1", "-o", 输出, asm路径)
-		命令.Stderr = os.Stderr
-		if err := 命令.Run(); err != nil {
-			fmt.Printf("链接失败：%v\n", err)
+		// wasm 目标：WAT 文本在（无 wat2wasm → 环境边界，只出 .wat）
+		if 目标 == "wasm" {
+			wat输出 := 输出
+			if !strings.HasSuffix(wat输出, ".wat") {
+				wat输出 += ".wat"
+			}
+			if err := os.WriteFile(wat输出, []byte(源码), 0o644); err != nil {
+				fmt.Printf("写 WAT 失败：%v\n", err)
+				os.Exit(1)
+			}
+			fmt.Printf("%s: 已生成 WAT（环境边界：无 wat2wasm，二进制需 wabt/binaryen）\n", wat输出)
+			return
+		}
+		// x86_64 目标（macOS arm64 主机）：clang 拒绝 x86 .s 输入（D-0043 环境边界）→ 只出 .s。
+		// CI ubuntu 上有 x86 链接器时走同一 .s 链接。
+		if 目标 == "x86_64" {
+			asm输出 := 输出
+			if !strings.HasSuffix(asm输出, ".s") {
+				asm输出 += ".s"
+			}
+			if err := os.WriteFile(asm输出, []byte(源码), 0o644); err != nil {
+				fmt.Printf("写汇编失败：%v\n", err)
+				os.Exit(1)
+			}
+			fmt.Printf("%s: 已生成 x86_64 汇编（环境边界：arm64 主机无 x86 链接器；CI ubuntu 链接）\n", asm输出)
+			return
+		}
+		// 链接：汇编 + C 运行时（arm64 本机可链）。cc 只当汇编器/编译器用（D-0043）。
+		if err := nat.LinkBinary(源码, 输出, 目标); err != nil {
+			fmt.Printf("%v\n", err)
 			os.Exit(1)
 		}
 		fmt.Printf("%s: 已生成可执行文件（%s 自研后端）\n", 输出, 目标)
