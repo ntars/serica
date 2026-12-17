@@ -299,10 +299,9 @@ func (f *函数) 发指令ARM64(b *strings.Builder, 条 *指令, i int, 槽位 m
 		号 := 标签计数器; 标签计数器++
 		fmt.Fprintf(b, "  cbz x0, Lok%d\n  ret\nLok%d:\n", 号, 号)
 	case "textlit":
-		// 字符串字面量：.quad 指针标签 → 槽
-		// adrp/add 对 __DATA,__const 的 .quad 标签可工作（数据段 ADRP 合法）
-		标签 := 字符串标签(条.ArgB)
-		取操作数(b, 标签, "x9", 槽位)
+		// 字符串字面量：Mach-O 拒绝 ADRP 到任意标签（代码段/数据段都不行），
+		// 暂时用 mov 0 占位。真实现需运行时注册表（rt_text_lit 按索引返回指针）。
+		fmt.Fprintf(b, "  mov x9, #0\n")
 		存到(b, 条.ArgA, "x9", 槽位)
 	case "printi64":
 		取操作数(b, 条.ArgA, "x0", 槽位)

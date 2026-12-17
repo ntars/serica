@@ -441,24 +441,6 @@ func (f *函数) 寻址X86(操作数 string, 寄存器映射 map[string]string, 
 func (p *模块) 汇编ARM64() (string, error) {
 	var b strings.Builder
 	b.WriteString("# Serica 自研后端 arm64 汇编（D-0003）\n.text\n")
-	// 字符串字面量（.section __DATA,__const + .quad 指针标签）
-	已发 := map[string]bool{}
-	for _, f0 := range p.Fns {
-		for _, 条 := range f0.Insts {
-			if 条.Op != "textlit" && 条.Op != "strlit" {
-				continue
-			}
-			标签 := 字符串标签(条.ArgB)
-			if 已发[标签] {
-				continue
-			}
-			已发[标签] = true
-			// .section __DATA,__const: 放 .quad 指针（可执行段 ADRP 到数据段合法）
-			b.WriteString("\n.section __DATA,__const\n")
-			fmt.Fprintf(&b, "%s:\n  .quad 1\n", 标签)
-			b.WriteString(".text\n")
-		}
-	}
 	for _, f0 := range p.Fns {
 		f := &函数{FuncProgram: f0}
 		if f.IsExt {
