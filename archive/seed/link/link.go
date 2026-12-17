@@ -52,7 +52,42 @@ func Load(主文件 string) (*parse.Article, []check.Error) {
 		if p == 主 {
 			continue // 主篇自身在最后单独并，避免重复
 		}
-		合并.Sections = append(合并.Sections, p.文章.Sections...)
+		// 跨篇合并：只并入导出名对应的段（§1.9.3），避免未导出声明与主篇冲突。
+		for _, sec := range p.文章.Sections {
+			if !是声明段(sec) {
+				continue
+			}
+			// 常数/类型段一条可含多名：任一条目在导出表即并入。
+			if ce, ok := sec.(*parse.ConstSection); ok {
+				并入 := false
+				for _, e := range ce.Entries {
+					if p.导出[e.Name] {
+						并入 = true
+						break
+					}
+				}
+				if 并入 {
+					合并.Sections = append(合并.Sections, sec)
+				}
+				continue
+			}
+			if te, ok := sec.(*parse.TypeSection); ok {
+				并入 := false
+				for _, e := range te.Entries {
+					if p.导出[e.Name] {
+						并入 = true
+						break
+					}
+				}
+				if 并入 {
+					合并.Sections = append(合并.Sections, sec)
+				}
+				continue
+			}
+			if p.导出[段名(sec)] {
+				合并.Sections = append(合并.Sections, sec)
+			}
+		}
 	}
 	合并.Sections = append(合并.Sections, 主.文章.Sections...)
 	// 重写主体：主篇与各被导入篇都可能有跨篇引用。
@@ -185,6 +220,31 @@ func 是声明段(sec parse.Section) bool {
 		return true
 	}
 	return false
+}
+
+// 段名 取段的显示名（用于导出表查找）。
+func 段名(sec parse.Section) string {
+	switch s := sec.(type) {
+	case *parse.ConstSection:
+		if len(s.Entries) > 0 {
+			return s.Entries[0].Name
+		}
+	case *parse.TypeSection:
+		if len(s.Entries) > 0 {
+			return s.Entries[0].Name
+		}
+	case *parse.RecordSection:
+		return s.Name
+	case *parse.EnumSection:
+		return s.Name
+	case *parse.UnionSection:
+		return s.Name
+	case *parse.FunctionSection:
+		return s.Name
+	case *parse.GenericSection:
+		return s.Name
+	}
+	return ""
 }
 
 // 重写段 把段内所有跨篇引用换成同篇引用，并做导出校验。

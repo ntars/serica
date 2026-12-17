@@ -9,6 +9,26 @@ import (
 // 帧布局：[sp+8] x29, [sp+16] x30, [sp+24..] 槽位区（每槽 8 字节，16 对齐）。
 // 寻址一律 [sp, #偏移]；寄存器分配仅作读优化，写一律落槽（避免换人失效）。
 // 文本 = NUL 结尾字节串（D-0014）：textlit 把 .quad 指针存槽。
+var 标签计数器 int
+var 标签栈 []int // 分支标签栈（if/loop push, endif/loopend pop）
+
+func 推标签() int {
+	号 := 标签计数器
+	标签计数器++
+	标签栈 = append(标签栈, 号)
+	return 号
+}
+
+func 弹标签() int {
+	号 := 标签栈[len(标签栈)-1]
+	标签栈 = 标签栈[:len(标签栈)-1]
+	return 号
+}
+
+func 顶标签() int {
+	return 标签栈[len(标签栈)-1]
+}
+
 func (f *函数) 发ARM64(b *strings.Builder) {
 	// 槽位布局：前 24 字节留给保存的帧指针/返回地址，其后 8 字节/槽（16 对齐）。
 	槽位 := map[string]int{}
@@ -17,8 +37,9 @@ func (f *函数) 发ARM64(b *strings.Builder) {
 		if 名 == "" { return }
 		if _, 有 := 槽位[名]; 有 {
 			return
-			return
 		}
+		// 只为变量名分配槽（跳过数字、标签、操作符等）
+		if !是变量(名) { return }
 		if 偏移%16 != 0 {
 			偏移 += 8
 		}
@@ -31,10 +52,26 @@ func (f *函数) 发ARM64(b *strings.Builder) {
 	for _, 局 := range f.Locals {
 		占槽(局.Key)
 	}
-		for i := 0; i < 16; i++ {
+	for i := 0; i < 16; i++ {
 		占槽(fmt.Sprintf("t%d", i))
 	}
+	// 扫描三地址指令里的变量名（Locals 为空时兜底：decl/assign/bin/cmp 的目标和源）
+	for _, 条 := range f.Insts {
+		占槽(条.ArgA)
+		占槽(条.ArgB)
+		占槽(条.ArgC)
+		for _, 操 := range 条.Args {
+			占槽(操)
+		}
+	}
+	var 键列表 []string
+	for k := range 槽位 { 键列表 = append(键列表, k) }
+	fmt.Fprintf(b, "  /* DBG slots=%d keys=[%s] */\n", len(槽位), strings.Join(键列表, ","))
 
+	// 标签重置：每个函数用独立的标签编号（从 标签计数器 开始）
+	标签栈 = nil
+	标签偏移 := 标签计数器
+	标签计数器 += 1000 // 每函数预留 1000 个标签
 	帧大小 := 24 + 偏移
 	帧大小 = (帧大小 + 15) &^ 15
 	f.帧大小 = 帧大小
@@ -54,7 +91,7 @@ func (f *函数) 发ARM64(b *strings.Builder) {
 		}
 	}
 	for i := range f.Insts {
-		f.发指令ARM64(b, &f.Insts[i], i, 槽位, 帧大小)
+		f.发指令ARM64(b, &f.Insts[i], i+标签偏移, 槽位, 帧大小)
 	}
 }
 
@@ -141,10 +178,11 @@ func 存到(b *strings.Builder, 目标, 来源 string, 槽位 map[string]int) {
 		fmt.Fprintf(b, "  str %s, [sp, #%d]\n", 来源, 槽)
 		return
 	}
-}
+	}
 
 // 发指令ARM64 一条三地址指令 → arm64 指令（工作寄存器 x8/x9）。
 func (f *函数) 发指令ARM64(b *strings.Builder, 条 *指令, i int, 槽位 map[string]int, 帧大小 int) {
+	_ = i
 	switch 条.Op {
 	case "decl":
 		取操作数(b, "0", "x9", 槽位)
@@ -211,22 +249,33 @@ func (f *函数) 发指令ARM64(b *strings.Builder, 条 *指令, i int, 槽位 m
 		存到(b, 条.ArgA, "x9", 槽位)
 	case "if":
 		来源 := 取操作数(b, 条.ArgA, "x9", 槽位)
-		fmt.Fprintf(b, "  cbz %s, .endif_%d\n", 来源, i)
+		号 := 推标签()
+		fmt.Fprintf(b, "  cbz %s, Lendif%d\n", 来源, 号)
 	case "else":
-		fmt.Fprintf(b, "  b .endif_%d\n", i)
+		号 := 顶标签()
+		fmt.Fprintf(b, "  b Lendif%d\n", 号)
 	case "endif":
-		fmt.Fprintf(b, ".endif_%d:\n", i)
+		号 := 弹标签()
+		fmt.Fprintf(b, "Lendif%d:\n", 号)
 	case "loop":
-		fmt.Fprintf(b, ".loop_%d:\n", i)
+		推标签() // 循环开始标签
+		推标签() // 循环结束标签
+		号 := 标签栈[len(标签栈)-2]
+		fmt.Fprintf(b, "Lloop%d:\n  /* DBG loop stack=%v */\n", 号, 标签栈)
 	case "loopcheck":
 		来源 := 取操作数(b, 条.ArgA, "x9", 槽位)
-		fmt.Fprintf(b, "  cbz %s, .loopend_%d\n", 来源, i)
+		号 := 标签栈[len(标签栈)-1] // 循环结束标签
+		fmt.Fprintf(b, "  /* DBG loopcheck stack=%v */\n  cbz %s, Lloopend%d\n", 标签栈, 来源, 号)
 	case "loopend":
-		fmt.Fprintf(b, "  b .loop_%d\n.loopend_%d:\n", i, i)
+		结束号 := 弹标签()
+		开始号 := 弹标签()
+		fmt.Fprintf(b, "  /* DBG loopend start=%d end=%d stack=%v */\n  b Lloop%d\n.Lloopend%d:\n", 开始号, 结束号, 标签栈, 开始号, 结束号)
 	case "break":
-		fmt.Fprintf(b, "  b .loopend_%d\n", i)
+		号 := 标签栈[len(标签栈)-1] // 循环结束标签
+		fmt.Fprintf(b, "  /* DBG break stack=%v */\n  b Lloopend%d\n", 标签栈, 号)
 	case "continue":
-		fmt.Fprintf(b, "  b .loop_%d\n", i)
+		号 := 标签栈[len(标签栈)-2] // 循环开始标签
+		fmt.Fprintf(b, "  /* DBG cont stack=%v */\n  b Lloop%d\n", 标签栈, 号)
 	case "ret":
 		来源 := 取操作数(b, 条.ArgA, "x9", 槽位)
 		fmt.Fprintf(b, "  mov x0, %s\n", 来源)
@@ -247,12 +296,13 @@ func (f *函数) 发指令ARM64(b *strings.Builder, 条 *指令, i int, 槽位 m
 		}
 	case "errcheck":
 		b.WriteString("  bl _rt_err_peek\n")
-		fmt.Fprintf(b, "  cbz x0, .ok_%d\n  ret\n.ok_%d:\n", i, i)
+		号 := 标签计数器; 标签计数器++
+		fmt.Fprintf(b, "  cbz x0, Lok%d\n  ret\nLok%d:\n", 号, 号)
 	case "textlit":
-		// 字符串字面量：.quad 指针标签 → 槽（序言已把指针放槽）
-		// adrp/add 对 .quad 标签需要 GOT（Mach-O 限制），改用 mov 0 占位
-		// 真实现需要：运行时 textlit 注册 + 按索引取指针
-		fmt.Fprintf(b, "  mov x9, #0\n")
+		// 字符串字面量：.quad 指针标签 → 槽
+		// adrp/add 对 __DATA,__const 的 .quad 标签可工作（数据段 ADRP 合法）
+		标签 := 字符串标签(条.ArgB)
+		取操作数(b, 标签, "x9", 槽位)
 		存到(b, 条.ArgA, "x9", 槽位)
 	case "printi64":
 		取操作数(b, 条.ArgA, "x0", 槽位)
