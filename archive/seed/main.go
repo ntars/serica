@@ -776,6 +776,7 @@ func cmdBuild(args []string) {
 	输出 := ""
 	查泄漏 := false
 	无异常 := false
+	增量 := false
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--target":
@@ -797,6 +798,8 @@ func cmdBuild(args []string) {
 			查泄漏 = true
 		case "--无异常":
 			无异常 = true
+		case "--增量":
+			增量 = true
 		default:
 			if 文件 == "" && !strings.HasPrefix(args[i], "-") {
 				文件 = args[i]
@@ -838,6 +841,17 @@ func cmdBuild(args []string) {
 	文, 好 := 解析一篇(文件)
 	if !好 {
 		os.Exit(1)
+	}
+	// 增量构建：源文件未变 → 跳过编译
+	if 增量 {
+		if 输出 == "" {
+			输出 = 默认产物(文件)
+		}
+		缓存输出, 命中 := 增量构建(文件, 目标, 输出)
+		if 命中 {
+			fmt.Printf("%s: 缓存命中，跳过编译（增量）\n", 缓存输出)
+			return
+		}
 	}
 	根 := lower.Lower(文)
 	if 诊断 := sir.Validate(根); len(诊断) > 0 {
@@ -886,6 +900,9 @@ func cmdBuild(args []string) {
 			os.Exit(1)
 		}
 		fmt.Printf("%s: 已生成可执行文件（C）\n", 输出)
+		if 增量 {
+			记录构建(文件, 输出, 目标)
+		}
 		return
 	}
 	if 目标 == "rust" {
@@ -928,6 +945,9 @@ func cmdBuild(args []string) {
 			os.Exit(1)
 		}
 		fmt.Printf("%s: 已生成可执行文件（Rust）\n", 输出)
+		if 增量 {
+			记录构建(文件, 输出, 目标)
+		}
 		return
 	}
 	if 目标 == "go" {
@@ -971,6 +991,9 @@ func cmdBuild(args []string) {
 			os.Exit(1)
 		}
 		fmt.Printf("%s: 已生成可执行文件（Go）\n", 输出)
+		if 增量 {
+			记录构建(文件, 输出, 目标)
+		}
 		return
 	}
 	// 自研后端（D-0003）：x86_64 / arm64 / wasm
@@ -1020,6 +1043,9 @@ func cmdBuild(args []string) {
 			os.Exit(1)
 		}
 		fmt.Printf("%s: 已生成可执行文件（%s 自研后端）\n", 输出, 目标)
+		if 增量 {
+			记录构建(文件, 输出, 目标)
+		}
 		return
 	}
 	ir, err := emit.Emit(根)
@@ -1066,6 +1092,9 @@ func cmdBuild(args []string) {
 		os.Exit(1)
 	}
 	fmt.Printf("%s: 已生成可执行文件\n", 输出)
+	if 增量 {
+		记录构建(文件, 输出, 目标)
+	}
 }
 
 // cmdRun 编译并运行（手册 §3.2 / §12.1：serica run <file> [--参数 …]）。
