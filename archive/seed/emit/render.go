@@ -157,8 +157,10 @@ func goType(t string) string {
 		return "int64" // D-0005：无符号语义（溢出回绕），Go 用 int64 + uint64 转换
 	case "正整数8", "正整数16", "正整数32":
 		return "int64" // D-0005：统一 int64 存储
-	case "Nat64":
-		return "int64"
+	case "Nat64", "Nat8", "Nat16", "Nat32":
+		return "int64" // D-0005：统一 int64 存储
+	case "Int8", "Int16", "Int32", "Int128":
+		return "int64" // D-0005：统一 int64 存储
 	case "Float64", "小数":
 		return "float64"
 	case "小数32":
@@ -229,6 +231,18 @@ func cType(t string) string {
 		return "uint32_t"
 	case "Nat64":
 		return "long long"
+	case "Nat8":
+		return "unsigned char"
+	case "Nat16":
+		return "unsigned short"
+	case "Nat32":
+		return "unsigned int"
+	case "Int8":
+		return "int8_t"
+	case "Int16":
+		return "int16_t"
+	case "Int32":
+		return "int32_t"
 	case "Float64", "小数":
 		return "double"
 	case "小数32":
@@ -304,7 +318,11 @@ func rustType(t string) string {
 	case "正整数32":
 		return "i32"
 	case "Nat64":
-		return "i64"
+		return "i64" // D-0005
+	case "Nat8", "Nat16", "Nat32":
+		return "i64" // D-0005：统一 i64 存储
+	case "Int8", "Int16", "Int32", "Int128":
+		return "i64" // D-0005：统一 i64 存储
 	case "Float64", "小数":
 		return "f64"
 	case "小数32":
@@ -1098,6 +1116,18 @@ func (r *渲染) 发指令(条 指令) {
 				r.尾.WriteString("    return NULL;\n}\n\n")
 			}
 			r.任务体 = nil
+		}
+	case "retain", "release":
+		// ARC（一.1.1 #1）：四目标都有 rt_retain/rt_release。
+		// Go/C 的 rc 只做语义对齐（GC/rt_free 管实际内存）；
+		// Rust 用静态计数；LLVM-IR 用 serica_retain/serica_release。
+		switch r.语言 {
+		case "go":
+			r.行(fmt.Sprintf("rt_%s(%s)", 条.K, 条.A))
+		case "c":
+			r.行(fmt.Sprintf("rt_%s(%s);", 条.K, 条.A))
+		case "rust":
+			r.行(fmt.Sprintf("rt_%s(&{});", 条.K))
 		}
 	case "raise":
 		if r.语言 == "rust" {

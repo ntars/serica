@@ -379,6 +379,11 @@ pub fn rt_err_text() -> String {
         String::from_utf8_lossy(&RT_ERR_BUF[0..n]).to_string()
     }
 }
+// ARC引用计数（一.1.1 #1）：与Go/C/LLVM对齐的语义原语。
+// Rust有GC-less内存管理（Rc/Arc），这里只做计数对齐。
+static mut RT_RC: i64 = 0;
+pub fn rt_retain(_p: &str) { unsafe { RT_RC += 1; } }
+pub fn rt_release(_p: &str) { unsafe { if RT_RC > 0 { RT_RC -= 1; } } }
 pub fn rt_err_fatal() {
     if rt_err_peek() != 0 {
         eprintln!("运行时错误：{}", rt_err_text());

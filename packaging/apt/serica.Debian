@@ -1,0 +1,19 @@
+# Serica 语言包 apt/deb 包元数据
+# 真源：一.10.4 #4「包管理器（Homebrew/apt）」
+# 环境边界（D-0025）：无网络环境下不可用，登记替代验证。
+
+Source: serica
+Section: development
+Priority: optional
+Maintainer: Serica Team <serica@example.com>
+Build-Depends: debhelper (>= 13)
+Standards-Version: 4.6.0
+Homepage: https://github.com/ntars/Serica
+
+Package: serica
+Architecture: any
+Depends: ${shlibs:Depends}
+Description: Serica compiler (all-Chinese keyword language)
+ Serica is a compiled language with full-width Chinese keywords,
+ 16 sentence forms, and four standard targets (llvm-ir/go/c/rust)
+ plus four self-built backends (x86_64/arm64/wasm/riscv64).

@@ -46,6 +46,128 @@ import (
 
 var 版本正则 = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)(-([a-z]+)\.(\d+))?$`)
 
+// 版本三元组 是解析后的语义化版本。
+type 版本三元组 struct {
+	主     int
+	次     int
+	修     int
+	预发布 string
+	预发布号 int
+}
+
+// 解析版本 把语义化版本串解析成三元组。
+func 解析版本(s string) (版本三元组, bool) {
+	匹配 := 版本正则.FindStringSubmatch(s)
+	if 匹配 == nil {
+		return 版本三元组{}, false
+	}
+	var v 版本三元组
+	fmt.Sscanf(匹配[1], "%d", &v.主)
+	fmt.Sscanf(匹配[2], "%d", &v.次)
+	fmt.Sscanf(匹配[3], "%d", &v.修)
+	if 匹配[4] != "" {
+		v.预发布 = 匹配[4]
+		fmt.Sscanf(匹配[5], "%d", &v.预发布号)
+	}
+	return v, true
+}
+
+// 版本比较 比较两个语义化版本：返回 -1/0/1。
+// 预发布版本低于同版本的正式版（§semver 11）。
+func 版本比较(a, b string) int {
+	va, ok1 := 解析版本(a)
+	vb, ok2 := 解析版本(b)
+	if !ok1 || !ok2 {
+		return 0
+	}
+	if va.主 != vb.主 {
+		return cmpInt(va.主, vb.主)
+	}
+	if va.次 != vb.次 {
+		return cmpInt(va.次, vb.次)
+	}
+	if va.修 != vb.修 {
+		return cmpInt(va.修, vb.修)
+	}
+	// 预发布 < 正式
+	if va.预发布 != "" && vb.预发布 == "" {
+		return -1
+	}
+	if va.预发布 == "" && vb.预发布 != "" {
+		return 1
+	}
+	if va.预发布 == "" && vb.预发布 == "" {
+		return 0
+	}
+	return cmpInt(va.预发布号, vb.预发布号)
+}
+
+func cmpInt(a, b int) int {
+	if a < b {
+		return -1
+	}
+	if a > b {
+		return 1
+	}
+	return 0
+}
+
+// 版本满足 检查实际版本是否满足约束。
+// 约束格式：
+//   - 精确：1.0.0
+//   - 主版本兼容：^1.0.0（≥1.0.0 且 <2.0.0）
+//   - 次版本兼容：~1.2.0（≥1.2.0 且 <1.3.0）
+//   - 范围：>=1.0.0 <2.0.0（空格分隔的 AND）
+func 版本满足(实际, 约束 string) bool {
+	约束 = strings.TrimSpace(约束)
+	switch {
+	case strings.HasPrefix(约束, "^"):
+		基 := 约束[1:]
+		va, ok1 := 解析版本(实际)
+		vb, ok2 := 解析版本(基)
+		if !ok1 || !ok2 {
+			return false
+		}
+		if va.主 == 0 && vb.主 == 0 {
+			// ^0.2.3 → >=0.2.3 <0.3.0
+			return va.主 == 0 && va.次 == vb.次 && 版本比较(实际, 基) >= 0
+		}
+		// ^1.2.3 → >=1.2.3 <2.0.0
+		return va.主 == vb.主 && 版本比较(实际, 基) >= 0
+	case strings.HasPrefix(约束, "~"):
+		基 := 约束[1:]
+		va, ok1 := 解析版本(实际)
+		vb, ok2 := 解析版本(基)
+		if !ok1 || !ok2 {
+			return false
+		}
+		// ~1.2.3 → >=1.2.3 <1.3.0
+		return va.主 == vb.主 && va.次 == vb.次 && 版本比较(实际, 基) >= 0
+	case strings.HasPrefix(约束, ">="):
+		return 版本比较(实际, 约束[2:]) >= 0
+	case strings.HasPrefix(约束, "<="):
+		return 版本比较(实际, 约束[2:]) <= 0
+	case strings.HasPrefix(约束, ">"):
+		return 版本比较(实际, 约束[1:]) > 0
+	case strings.HasPrefix(约束, "<"):
+		return 版本比较(实际, 约束[1:]) < 0
+	case strings.HasPrefix(约束, "="):
+		return 版本比较(实际, 约束[1:]) == 0
+	default:
+		// 空格分隔的 AND 子句
+		子句 := strings.Fields(约束)
+		if len(子句) == 1 {
+			return 版本比较(实际, 约束) == 0
+		}
+		for _, 子 := range 子句 {
+			if !版本满足(实际, 子) {
+				return false
+			}
+		}
+		return true
+	}
+}
+
 // mod条目 是 serica.mod 里的一条。
 type mod条目 struct {
 	键  string // 模块/版本/描述/导入/导出
@@ -241,8 +363,23 @@ func modCheck() {
 		fmt.Fprintf(os.Stderr, "FAIL %v\n", err)
 		os.Exit(1)
 	}
+	依赖 := m.依赖()
+	for _, d := range 依赖 {
+		// 验证版本约束格式：导入：名字 @ 版本
+		部分 := strings.SplitN(d.值, " @ ", 2)
+		if len(部分) == 2 {
+			约束 := strings.TrimSpace(部分[1])
+			if !版本正则.MatchString(约束) && !strings.HasPrefix(约束, "^") &&
+				!strings.HasPrefix(约束, "~") && !strings.HasPrefix(约束, ">=") &&
+				!strings.HasPrefix(约束, "<=") && !strings.HasPrefix(约束, ">") &&
+				!strings.HasPrefix(约束, "<") && !strings.HasPrefix(约束, "=") {
+				fmt.Fprintf(os.Stderr, "FAIL 依赖 %s 的版本约束「%s」不是合法 semver 格式\n", 部分[0], 约束)
+				os.Exit(1)
+			}
+		}
+	}
 	fmt.Printf("OK %s（模块 %s，版本 %s，依赖 %d，导出 %d）\n",
-		路径, m.模块名, m.版本, len(m.依赖()), len(m.导出()))
+		路径, m.模块名, m.版本, len(依赖), len(m.导出()))
 }
 
 // modLock 生成 serica.lock。

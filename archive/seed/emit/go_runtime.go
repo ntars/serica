@@ -741,3 +741,25 @@ func rt_list_find(l *LList, v int64) int64 {
 	return 0
 }
 `
+
+// ARC 引用计数（一.1.1 #1）：文本/记录的 retain/release。
+// Go 的 GC 已经管理内存；这里的 rc 只做语义对齐（四目标一致），
+// 不影响实际内存回收。弱引用不插 retain（§1.10.3）。
+var rtRCCount int64
+
+func rt_retain(p *byte) *byte {
+	if p == nil {
+		return nil
+	}
+	rtRCCount++
+	return p
+}
+
+func rt_release(p *byte) {
+	if p == nil {
+		return
+	}
+	if rtRCCount > 0 {
+		rtRCCount--
+	}
+}

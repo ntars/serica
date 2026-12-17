@@ -308,8 +308,14 @@ func (s *语义检查) 查并行(p *parse.ParallelSection) {
 		s.报("并行段条目超过上限：段内 %d 条，上限 16 条（§1.6.5 防误写建上千线程）", n)
 	}
 	写次数 := map[string]int{}
+	// 段级加锁跟踪（D-0029）：加锁/解锁在任务体内逐句推进，写落在锁区间内则不计入。
+	持锁集 := map[string]bool{}
 	for _, st := range p.Body {
 		switch v := st.(type) {
+		case *parse.LockStmt:
+			持锁集[v.Name] = true
+		case *parse.UnlockStmt:
+			持锁集[v.Name] = false
 		case *parse.AssignStmt:
 			if !s.篇级[v.Target] {
 				continue
@@ -317,6 +323,17 @@ func (s *语义检查) 查并行(p *parse.ParallelSection) {
 			// §1.11.7：「读写必须在加锁与解锁之间，**或使用原子加/原子换**」。
 			// 右值是原子表达式时这一写已经是原子的，不该计入「未加锁」（R-SER-379）。
 			if _, 原子 := v.Value.(*parse.AtomicExpr); 原子 {
+				continue
+			}
+			// 段级加锁（D-0029）：写落在任意锁区间内则不计入。
+			有锁保护 := false
+			for _, 锁 := range 持锁集 {
+				if 锁 {
+					有锁保护 = true
+					break
+				}
+			}
+			if 有锁保护 {
 				continue
 			}
 			写次数[v.Target]++

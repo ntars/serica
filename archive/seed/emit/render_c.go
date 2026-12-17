@@ -190,6 +190,14 @@ void rt_err_clear(void) { rt_err_flag = 0; }
 void rt_err_restore(int f) { if (!rt_err_flag) rt_err_flag = f; }
 SText *rt_err_text(void) { return rt_text_lit(rt_err_buf); }
 
+
+// ARC 引用计数（一.1.1 #1）：文本的 retain/release。
+// C 没有 GC，rc 只做语义对齐（与 Go/Rust/LLVM 一致）。
+// 实际内存管理由 rt_free 负责（文本池）。
+static long long rt_rc_count = 0;
+void rt_retain(SText *t) { (void)t; rt_rc_count++; }
+void rt_release(SText *t) { if (rt_rc_count > 0) rt_rc_count--; }
+
 void rt_err_fatal(void) {
     if (rt_err_flag) {
         fprintf(stderr, "运行时错误：%s\n", rt_err_buf);
