@@ -37,8 +37,17 @@ for t in "${cases[@]}"; do
 			sed -n '1,3p' "$tmp/log"
 			bad=$((bad+1)); continue
 		fi
-		got=$("$out" 2>/dev/null)
+		got=$("$out" 2>"$tmp/$t.stderr")
 		rc=$?
+		# R-SER-396：若存在 .stderr 期望文件，把 stderr 也并入比对（用于运行时错误用例）。
+		if [ -f "$dir/$t.stderr" ]; then
+			experr=$(cat "$dir/$t.stderr")
+			goterr=$(cat "$tmp/$t.stderr" 2>/dev/null)
+			if [ "$goterr" != "$experr" ]; then
+				echo "$t/$target STDERR_MISMATCH got=[$goterr] exp=[$experr]"
+				bad=$((bad+1)); continue
+			fi
+		fi
 		exprc=0
 		[ -f "$dir/$t.exit" ] && exprc=$(cat "$dir/$t.exit")
 		if [ "$got" = "$exp" ] && [ "$rc" -eq "$exprc" ]; then

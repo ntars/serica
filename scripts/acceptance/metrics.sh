@@ -31,8 +31,8 @@ if '--from-log' in sys.argv:
 # label 是 --from-log 模式下定位段落用的：同一正则（如「通过 N / M」）会在
 # 日志里匹配到好几段，只有先切出「== 标签 ==」到下一个「== 」之间才算对。
 SPEC = [
-    ('一致性',      '一致性',      'go run ./seed test tests/一致性/',                  r'通过 (\d+) / 运行 (\d+)', 2),
-    ('标准库',      '标准库',      'go run ./seed test tests/标准库/',                  r'通过 (\d+) / 运行 (\d+)', 2),
+    ('一致性',      '一致性',      'go run ./archive/seed test tests/一致性/',                  r'通过 (\d+) / 运行 (\d+)', 2),
+    ('标准库',      '标准库',      'go run ./archive/seed test tests/标准库/',                  r'通过 (\d+) / 运行 (\d+)', 2),
     ('运行期错误',  '运行期错误',  'bash scripts/acceptance/runtime-errors.sh',         r'runtime-errors：(\d+)/(\d+)', 2),
     ('四目标',      '四目标',      'bash scripts/acceptance/four-targets.sh',           r'four-targets：(\d+)/(\d+)', 2),
     ('端到端',      '端到端',      'SERICA_CASES_DIR=tests/端到端 bash scripts/acceptance/four-targets.sh', r'four-targets：(\d+)/(\d+)', 2),
@@ -45,7 +45,7 @@ SPEC = [
     ('示例',        '示例',        'bash scripts/acceptance/examples.sh',               r'examples：(\d+)/(\d+)', 2),
     # 下面三项不是门禁条目，是「文档里常被手抄的数」——以前写在 manual-gaps.md 里
     # 靠人工维护，加一个子命令就旧一分（R-SER-374）。
-    ('一致性条目',  '一致性',      'go run ./seed test tests/一致性/',                  r'条目 (\d+)', 1),
+    ('一致性条目',  '一致性',      'go run ./archive/seed test tests/一致性/',                  r'条目 (\d+)', 1),
     ('std模块',     None,          'ls std/*.serica | wc -l',                           r'(\d+)', 1),
     ('命令行命令',  None,          "./serica 2>&1 | grep -cE '^\\s{2,}[a-z][a-z-]*\\s'", r'(\d+)', 1),
 ]
@@ -89,7 +89,7 @@ for name, label, cmd, pat, grp in SPEC:
         continue
     got[name] = v
 
-# diagq 的入口在 all.sh 里是 go run ./seed diagq
+# diagq 的入口在 all.sh 里是 go run ./archive/seed diagq
 if LOGTEXT is not None:
     段 = 取段(LOGTEXT, '诊断质量')
     v = 抽(r'diagq：(\d+)/(\d+)', 段 or '', 2)

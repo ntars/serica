@@ -83,12 +83,16 @@ type 名表 struct {
 
 func 新名表() *名表 { return &名表{篇级: map[string]bool{}, 字段: map[string]bool{}, 局部豁免: map[string]bool{}} }
 
+// ast 是当前检查的合并文章（link.Load 的回填结果），供导入篇豁免查询。
+var ast *parse.Article
+
 func (t *名表) 报(格式 string, 参数 ...any) {
 	t.错误 = append(t.错误, Error{Line: t.行, Column: t.列, Message: fmt.Sprintf(格式, 参数...)})
 }
 
 // Names 做两遍名字解析：先收集全篇篇级名，再逐段检查引用（§1.9.5）。
 func Names(art *parse.Article) []Error {
+	ast = art
 	t := 新名表()
 	// D-0011 第一遍：「局部〈T〉…」豁免表先于篇级收集建好，否则第二遍
 	// 收集参数 时篇级表还没建成，豁免不生效。
@@ -478,6 +482,17 @@ func (t *名表) 检查语句(st parse.Statement, 局部 map[string]bool, 参数
 	}
 }
 
+// 导入篇豁免 单篇 build 场景：「《篇名》的X」在导入段声明了篇名即视为合法引用
+//（R-SER-395：整库 run 时导入篇的声明已并入 AST，名字可见；单篇 build 未必如此）。
+func 导入篇豁免(名 string) bool {
+	i := strings.Index(名, "》的")
+	if i < 0 {
+		return false
+	}
+	篇 := strings.Trim(名[:i+1], "《》")
+	return ast != nil && ast.ImportTable[篇]
+}
+
 // 基名 去掉类型实参后缀：「列表〈整数〉」→「列表」。
 func 基名(名 string) string {
 	if i := strings.Index(名, "〈"); i >= 0 {
@@ -488,7 +503,7 @@ func 基名(名 string) string {
 
 func (t *名表) 检查调用(名 string, 实参 []parse.Expr, 局部 map[string]bool) {
 	名 = 基名(名)
-	if !t.已定义(名, 局部) && !是保留名(名) && !外部声明[名] && !词表词[名] && !成员名[名] {
+	if !t.已定义(名, 局部) && !是保留名(名) && !外部声明[名] && !词表词[名] && !成员名[名] && !导入篇豁免(名) {
 		if t.有导入 {
 			t.报("跨篇引用必须写「《篇名》的」前缀：「%s」不在本篇（§1.9.3）", 名)
 			return

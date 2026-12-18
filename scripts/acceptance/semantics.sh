@@ -86,15 +86,17 @@ elif [ "$nums" != "$expect" ]; then
   fail=$((fail + 1))
 fi
 
-# 内置名登记（R-SER-12）：BUILTINS.md 必须恰好 39 行内置名，且与 lexer 的内置名表一致
+# 内置名登记（R-SER-12）：BUILTINS.md 行数必须与 lexer 内置名表一致（§1.21 可扩口径）
 bdir=spec/builtins
 if [ ! -f "$bdir/BUILTINS.md" ]; then
   echo "缺 $bdir/BUILTINS.md"
   fail=$((fail + 1))
 else
   builtin_rows=$(grep -c '^| [0-9]' "$bdir/BUILTINS.md")
-  if [ "$builtin_rows" -ne 39 ]; then
-    echo "内置名登记行数 ${builtin_rows} ≠ 39"
+  # 2026-12-18（第 704 轮，R-SER-395）：交叉验证 BUILTINS.md 行数 == lexer.go 内置名表项数。
+  lexer_rows=$(sed -n '/^var 内置名表 = \[\]string{/,/^}/p' archive/seed/lex/lexer.go | grep -o '"[^"]*"' | wc -l | tr -d ' ')
+  if [ "$builtin_rows" -ne "$lexer_rows" ]; then
+    echo "内置名登记行数 ${builtin_rows} ≠ lexer 表 ${lexer_rows}"
     fail=$((fail + 1))
   fi
   # 名字表 35 项逐个必须在登记表里出现
@@ -104,6 +106,7 @@ else
       fail=$((fail + 1))
     fi
   done
+  echo "内置名登记 ${builtin_rows} 项（lexer ${lexer_rows} 项，§1.21 可扩）"
 fi
 
 echo "semantics：${pass}/${total} OK，失败 ${fail}（规则登记 / 9 字段齐全 / 引用文件存在 / 编号连续 / 内置名 39 项）"

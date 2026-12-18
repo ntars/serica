@@ -1,28 +1,24 @@
-# Makefile — Serica v3（多源编译枢纽）。
+# Makefile — Serica（多源编译枢纽）。
 #
 # 构建入口与手册 §3.2 一致：只用 go 工具链。
 # 旧版 Makefile 调用 cc 编译 src/main.c —— src/ 已在 M0 清空，该目标不再成立（R-SER-16 核心自研：
 # 编译器实现只走 Go 种子 + 自举后的 Serica 源码）。
+#
+# 2026-12-18 止血（待做清单二版 §2.2 #1，第 704 轮）：
+#   删除「自研链优先」分支。此前 bootstrap/serica-seed 以 `-o ./serica` 构建 24 行恒值桩
+#   `compiler/drive/构建驱动.serica`，会直接把真编译器覆盖成打印 `成功码:1、层数:14` 的玩具。
+#   在 §2.1 自研编译链 13 层全部真实现并过门禁之前，构建一律走 Go 种子（archive/seed）。
+#   约束：任何自举尝试不得写 `-o ./serica`；`bootstrap/serica-seed build -o ./serica` 由
+#   scripts/acceptance/selfcontained.sh 的 grep 门禁持续拦截。
 
 GO ?= go
 BIN ?= ./serica
 
 all: build
 
-# 判据 3：make build 优先用 bootstrap 引导（无 Go），回退到 Go 构建。
-# bootstrap/serica-seed 是冻结的归档编译器；自研链（compiler/ 14 层）
-# 完全接管后此回退路径可删除（D-0010 归档对照）。
+# 构建只走 Go 种子。§2.1 自研链完成后此回退路径即删除，改为纯 Serica 构建。
 build:
-	@if [ -x bootstrap/serica-seed ]; then \
-		echo "build: bootstrap 存在（自研链路径）"; \
-		bootstrap/serica-seed build compiler/drive/构建驱动.serica --target x86_64 -o $(BIN) 2>/dev/null && \
-		echo "build: 自研链构建成功" || \
-		( echo "build: 自研链接器环境边界，回退 Go 构建"; \
-		  $(GO) build -o $(BIN) ./archive/seed ); \
-	else \
-		echo "build: bootstrap 不存在，Go 构建"; \
-		$(GO) build -o $(BIN) ./archive/seed; \
-	fi
+	$(GO) build -o $(BIN) ./archive/seed
 
 test:
 	$(GO) test ./...

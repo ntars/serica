@@ -34,9 +34,9 @@ step() {
 step "go build" go build ./...
 step "go vet" go vet ./archive/seed/...
 step "go test" go test ./...
-step "门禁" go run ./seed gate
-step "一致性" go run ./seed test tests/一致性/
-step "标准库" go run ./seed test tests/标准库/
+step "门禁" go run ./archive/seed gate
+step "一致性" go run ./archive/seed test tests/一致性/
+step "标准库" go run ./archive/seed test tests/标准库/
 step "自举词法" bash scripts/acceptance/selfhost.sh
 step "运行期错误" bash scripts/acceptance/runtime-errors.sh
 step "四目标" bash scripts/acceptance/four-targets.sh

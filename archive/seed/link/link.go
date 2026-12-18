@@ -28,7 +28,7 @@ type 篇 struct {
 	导出  map[string]bool
 	函数名 map[string]bool
 	导入名 []string
-	导入表 map[string]bool
+	导入表 map[string]bool // 本篇「导入：」段引用的篇名集合（R-SER-395）
 }
 
 // Load 从主文件出发完成导入、合并与跨篇引用重写。
@@ -90,6 +90,19 @@ func Load(主文件 string) (*parse.Article, []check.Error) {
 		}
 	}
 	合并.Sections = append(合并.Sections, 主.文章.Sections...)
+	// 2026-12-18（第 704 轮，R-SER-395）：把「导入：」段引用的篇名回填进导入表，
+	// 供名字检查在单篇 build 场景豁免「《篇名》的X」——单篇模式下未导出名可能不可见，
+	// 与整库 run 的口径对齐（导入既声明，引用即可见）。
+	if 合并.ImportTable == nil {
+		合并.ImportTable = map[string]bool{}
+	}
+	for _, sec := range 合并.Sections {
+		if isec, ok := sec.(*parse.ImportSection); ok {
+			for _, e := range isec.Imports {
+				合并.ImportTable[strings.Trim(e.Path, "《》「）")] = true
+			}
+		}
+	}
 	// 重写主体：主篇与各被导入篇都可能有跨篇引用。
 	for _, p := range append(l.顺序, 主) {
 		for _, sec := range p.文章.Sections {
@@ -199,6 +212,9 @@ func 找篇文件(发起路径, 导入项 string) (string, bool) {
 	候选 := []string{
 		filepath.Join(filepath.Dir(发起路径), 名+".serica"),
 		filepath.Join("std", 名+".serica"),
+		// 2026-12-18（第 704 轮，R-SER-395）：从用例所在目录向上一级找 std/，
+		// 让「单篇 build 导入《字典》」与「test 批量」口径一致，不再依赖 CWD=仓库根。
+		filepath.Join(filepath.Dir(发起路径), "..", "std", 名+".serica"),
 		名 + ".serica",
 		原,
 		原 + ".serica",
@@ -234,11 +250,20 @@ func 段名(sec parse.Section) string {
 			return s.Entries[0].Name
 		}
 	case *parse.RecordSection:
-		return s.Name
+		// 2026-12-18（第 704 轮，R-SER-395）：记录段名取首条记录名（Entries[0].Name），
+		// 不是段标签 s.Name（「记录」）。此前取 s.Name 导致导出记录段永远匹配不上
+		// 导出表（导出表里是记录名如「表册」，不是段标签「记录」），记录段被静默跳过。
+		if len(s.Entries) > 0 {
+			return s.Entries[0].Name
+		}
 	case *parse.EnumSection:
-		return s.Name
+		if len(s.Entries) > 0 {
+			return s.Entries[0].Name
+		}
 	case *parse.UnionSection:
-		return s.Name
+		if len(s.Entries) > 0 {
+			return s.Entries[0].Name
+		}
 	case *parse.FunctionSection:
 		return s.Name
 	case *parse.GenericSection:

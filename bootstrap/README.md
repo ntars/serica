@@ -1,14 +1,21 @@
-# bootstrap/ — 历史引导产物（一.2.1 #2，2026-12-15）
+# bootstrap/ — 源文件结构检查（非自举）
 
-`serica-seed` 是由归档版 `seed/`（Go，约 47k 行）构建的**一次性冻结引导二进制**。
+> **status: 非自举**（2026-12-18 第 704 轮更名；待做清单二版 §2.2 #2）。
 
-用途：
-- 仅用于编译 `compiler/`（Serica 写的编译器）首版一次。
-- 之后 `make build` 不再调用；CI 环境不安装 Go。
+## 实际做什么
 
-定位：
-- **历史引导产物，非构建依赖**（D-0009 / 一.2.1 #2）。
-- `seed/` 将打 `legacy-seed-1.0.0` 归档 tag 并移 `archive/seed/`（一.2.1 #1），
-  本二进制即归档版最后一次构建的产物，冻结于此。
+`bootstrap.c`（约 106 行）由 `cc` 编译为 `bootstrap-compiler`，对 `compiler/` 的每篇
+`.serica` 做**源文件结构检查**：篇名《…》存在、字数 ≥ 10、`函数：` 计数。
+`bash bootstrap/bootstrap.sh` 跑三步并输出「源文件结构检查通过：N 篇全过」。
 
-本文件为占位交接：bootstrap 流程与归档 tag 的实际执行记录在 `spec/决策/D-0010.md`。
+它**不是自举**：不解析语义、不产出 AST、不产出链接产物、不替换 `./serica`。
+
+## `serica-seed` 来源
+
+`bootstrap/serica-seed` 是由 `archive/seed/`（Go 种子，约 49k 行）构建的**冻结归档二进制**
+（D-0009 / 一.2.1 #2），仅供对照与 CI 边界回退，**不是自举产物**。
+
+## 真自举在哪里
+
+判据 3/4 的真自举（`./serica selfhost --verify`，两代 IR 逐条对偶）归待做清单 **§2.1.3**，
+现状未达成：`compiler/` 13 层为桩，真实现在 W4 波次落地后此处重新评估。

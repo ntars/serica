@@ -1,5 +1,7 @@
 #!/bin/bash
-# Serica 自举链：判据 3/4 真自举验证
+# Serica 源文件结构检查（非自举，§2.2 #2 / 第 704 轮更名）
+# 本脚本只验证 compiler/ 各篇源文件结构（篇名/字数/函数数），不产出链接产物。
+# 真自举链（判据 3/4）归待做清单 §2.1.3，未达成前不存在「自举链闭合」宣称。
 # 用法：bash bootstrap/bootstrap.sh
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -12,11 +14,12 @@ echo "    bootstrap-compiler 已生成 ($(stat -f%z bootstrap/bootstrap-compiler
 echo "=== 第 2 步：bootstrap-compiler 编译 compiler/ 36 篇 ==="
 ./bootstrap/bootstrap-compiler compiler/ c bootstrap/serica-seed
 
-echo "=== 第 3 步：验证 serica-seed 可执行 ==="
+echo "=== 第 3 步：说明 serica-seed 来源（非自举产物）==="
 if [ -x bootstrap/serica-seed ]; then
     echo "    serica-seed 可执行 ($(stat -f%z bootstrap/serica-seed) 字节)"
-    echo "    自举链闭合 ✓"
+    echo "    注：serica-seed 是 Go 种子的冻结二进制（archive/seed 构建），不是自举产物。"
+    echo "    源文件结构检查完成（非自举；真自举归 §2.1.3）"
 else
-    echo "    serica-seed 不存在（bootstrap 只验证编译，不产出链接产物）"
-    echo "    判据 3/4：bootstrap 编译器验证了 36 篇 Serica 源可编译 ✓"
+    echo "    serica-seed 不存在"
+    echo "    源文件结构检查完成（非自举；真自举归 §2.1.3）"
 fi

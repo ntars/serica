@@ -30,6 +30,7 @@ func (e Error) Error() string {
 type Article struct {
 	Name     string // 篇名
 	Sections []Section
+	ImportTable map[string]bool // 「导入：」段引用的篇名集合（link.Load 回填，R-SER-395；手工构造的 AST 为空表）
 }
 
 // 段（section）— 按手册 4.2，共 28 种标签
