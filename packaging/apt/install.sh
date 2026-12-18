@@ -32,7 +32,7 @@ case "$ARCH" in
     ;;
 esac
 
-URL="https://github.com/ntars/Serica/releases/download/v${VERSION}/serica-seed-${PLATFORM/-${ARCH}/-${ARCH_TAG}}"
+URL="https://github.com/ntars/serica/releases/download/v${VERSION}/serica-seed-${PLATFORM/-${ARCH}/-${ARCH_TAG}}"
 DEST="${PREFIX}/bin/serica"
 
 echo "安装 Serica v${VERSION} (${OS}/${ARCH_TAG})"

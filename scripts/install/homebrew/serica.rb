@@ -1,6 +1,6 @@
 class Serica < Formula
   desc "Serica: Chinese-keyword general-purpose programming language"
-  homepage "https://github.com/ntars/Serica"
+  homepage "https://github.com/ntars/serica"
   version "1.0.0"
   license "MIT"
 

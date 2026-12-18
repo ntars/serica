@@ -39,7 +39,7 @@
 克隆与构建：
 
 ```bash
-git clone git@github.com:ntars/Serica.git
+git clone git@github.com:ntars/serica.git
 cd Serica
 make seed          # 构建种子编译器
 ./build/serica --version

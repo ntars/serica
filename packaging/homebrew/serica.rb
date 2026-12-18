@@ -4,30 +4,30 @@
 # 构建方式：
 #   brew install serica
 #
-# 源码头路径：https://github.com/ntars/Serica
+# 源码头路径：https://github.com/ntars/serica
 # 二进制入口：bootstrap/serica-seed（arm64 macOS 冻结二进制）
 # 源码构建：  make build（Go 工具链）
 
 class Serica < Formula
   desc "Serica: 全中文关键字编译型语言编译器"
-  homepage "https://github.com/ntars/Serica"
+  homepage "https://github.com/ntars/serica"
   version "1.0.0"
   license "MIT"
 
   # arm64 macOS 冻结二进制（bootstrap 交接产物）
   on_macos do
     on_arm do
-      url "https://github.com/ntars/Serica/releases/download/v1.0.0/serica-seed-darwin-arm64"
+      url "https://github.com/ntars/serica/releases/download/v1.0.0/serica-seed-darwin-arm64"
       sha256 "PLACEHOLDER_SHA256"
     end
     on_intel do
-      url "https://github.com/ntars/Serica/releases/download/v1.0.0/serica-seed-darwin-amd64"
+      url "https://github.com/ntars/serica/releases/download/v1.0.0/serica-seed-darwin-amd64"
       sha256 "PLACEHOLDER_SHA256"
     end
   end
 
   on_linux do
-    url "https://github.com/ntars/Serica/releases/download/v1.0.0/serica-seed-linux-amd64"
+    url "https://github.com/ntars/serica/releases/download/v1.0.0/serica-seed-linux-amd64"
     sha256 "PLACEHOLDER_SHA256"
   end
 

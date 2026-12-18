@@ -8,7 +8,7 @@ Priority: optional
 Maintainer: Serica Team <serica@example.com>
 Build-Depends: debhelper (>= 13)
 Standards-Version: 4.6.0
-Homepage: https://github.com/ntars/Serica
+Homepage: https://github.com/ntars/serica
 
 Package: serica
 Architecture: any

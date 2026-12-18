@@ -26,7 +26,7 @@ Serica 当前处于规格冻结、实现止于词法分析阶段，**没有可�
 
 三条渠道，任选其一：
 
-1. **GitHub 安全公告**（推荐）：https://github.com/ntars/Serica/security/advisories/new
+1. **GitHub 安全公告**（推荐）：https://github.com/ntars/serica/security/advisories/new
    该渠道支持私密讨论与协同修复，修复后可一键发布公告。
 2. **邮件**：如无法使用上述渠道，通过维护者 GitHub 主页列出的联系方式发送。
 3. 若问题涉及第三方依赖（当前为零），请同时通知上游维护者。

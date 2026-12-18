@@ -418,7 +418,7 @@
 **方式 B：从源码构建**
 
 ```bash
-git clone https://github.com/ntars/Serica.git
+git clone https://github.com/ntars/serica.git
 cd Serica
 go build -o serica ./seed/
 ```
@@ -466,7 +466,7 @@ ENTRYPOINT ["/serica"]
 ## 八、快速开始
 
 ```bash
-git clone https://github.com/ntars/Serica.git
+git clone https://github.com/ntars/serica.git
 cd Serica
 go build -o serica ./seed/
 ```
@@ -871,7 +871,7 @@ hits=$(git ls-files '*.c' '*.cc' '*.cpp' '*.h' '*.hpp' | grep -v '^spec/' || tru
 ### 18.1 开发环境搭建
 
 ```bash
-git clone https://github.com/ntars/Serica.git
+git clone https://github.com/ntars/serica.git
 cd Serica
 go build -o serica ./seed/
 ./serica gate     # 基线必须全绿再动手

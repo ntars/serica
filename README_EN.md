@@ -418,7 +418,7 @@ Download and put it on `PATH`. `1.0.0` itself was released manually without bina
 **Option B: build from source**
 
 ```bash
-git clone https://github.com/ntars/Serica.git
+git clone https://github.com/ntars/serica.git
 cd Serica
 go build -o serica ./seed/
 ```
@@ -466,7 +466,7 @@ ENTRYPOINT ["/serica"]
 ## 8. Quick Start
 
 ```bash
-git clone https://github.com/ntars/Serica.git
+git clone https://github.com/ntars/serica.git
 cd Serica
 go build -o serica ./seed/
 ```
@@ -871,7 +871,7 @@ Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ### 18.1 Development setup
 
 ```bash
-git clone https://github.com/ntars/Serica.git
+git clone https://github.com/ntars/serica.git
 cd Serica
 go build -o serica ./seed/
 ./serica gate     # baseline must be all green before making changes
