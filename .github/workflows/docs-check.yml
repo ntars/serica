@@ -1,8 +1,7 @@
 name: 文档校验
 
-# 本仓库处于规格冻结、实现未启动阶段，没有可编译的源码。
-# 因此持续集成只做文档层校验，不执行构建。
-# 待 M0 建立构建系统后，在此追加构建与一致性套件任务。
+# 本工作流只做文档与仓库卫生校验：必需文件、相对链接、依赖红线、
+# C/C++ 源码与凭证扫描。构建与一致性套件由 ci.yml 负责。
 
 on:
   push:
@@ -26,9 +25,8 @@ jobs:
         run: |
           set -euo pipefail
           fail=0
-          # 语言规格已外置为唯一真源（/Users/ntars/Temp/开发手册/Serica-开发手册.md），
-          # 仓库内不再保存副本，故此处不校验规格文件存在性。
-          for f in README.md README_EN.md LICENSE NOTICE CHANGELOG.md \
+          # 语言规格由维护者单独维护，仓库内不保存副本，故此处不校验规格文件存在性。
+          for f in README.md README_EN.md LICENSE THIRD-PARTY.md CHANGELOG.md \
                    CONTRIBUTING.md SECURITY.md CODE_OF_CONDUCT.md \
                    .gitignore; do
             if [ ! -f "$f" ]; then
@@ -99,14 +97,14 @@ jobs:
           fi
           echo "通过"
 
-      - name: 校验规格计数口径一致（唯一真源在仓库外）
+      - name: 校验规格计数口径一致（规格在仓库外，按需启用）
         run: |
           set -euo pipefail
-          # 语言规格只有一份：/Users/ntars/Temp/开发手册/Serica-开发手册.md
-          # CI 容器里没有该文件，属预期，不是失败。本步骤只在本机跑门禁时生效。
-          spec="${SERICA_SPEC:-/Users/ntars/Temp/开发手册/Serica-开发手册.md}"
-          if [ ! -f "$spec" ]; then
-            echo "规格不在本机路径（CI 环境），跳过：$spec"
+          # 语言规格只有一份且不在仓库内。仅当通过环境变量 SERICA_SPEC
+          # 显式给出规格文件路径时才执行本步骤，否则跳过（CI 默认跳过）。
+          spec="${SERICA_SPEC:-}"
+          if [ -z "$spec" ] || [ ! -f "$spec" ]; then
+            echo "未提供 SERICA_SPEC，跳过"
             exit 0
           fi
           # 词表计数必须同时出现 115 条目与 112 词形

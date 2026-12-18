@@ -35,13 +35,13 @@
 > | ⑨ 运行时 | ✅ ARC、四目标真并发、异常捕获（标志+短路返回，非异常表零代价） |
 > | ⑩ 源语言转换 | ✅ Python / JS / Go / C / Rust / Dart 六个前端均落地并有验收 |
 >
-> **代码规模**：`seed/` 当前 **40947 行** Go（含 **37 个 `func Test`**），另 `seed/rt/runtime_c.txt` 856 行 C 运行时模板。
+> **代码规模**：`archive/seed/` 当前 **49249 行** Go（2026-12-18 实测 `find archive/seed -name "*.go" | xargs wc -l`；2026-12-15 前的口径 `seed/` 40947 行已过时，目录于归档时改名，D-0010）。另 `archive/seed/rt/runtime_c.txt` 为 C 运行时模板。
 >
-> **实测**（单一来源 `docs/metrics.json`；`bash scripts/acceptance/metrics.sh --check` 每次全量验收核对）：一致性 **222/222**（跳过 1，失败 0）；标准库 **57/57**；四目标 **228/228**（标准库 57 × 4）；端到端 **244/244**（61 × 4）；内置名 **140/140**（35 名 × 4 目标）；示例 **40/40**。
+> **实测**（单一来源 `docs/metrics.json`；`bash scripts/acceptance/metrics.sh --check` 每次全量验收核对，2026-12-18 值）：一致性 **239/239**（跳过 0，失败 0）；标准库 **57/57**；四目标 **228/228**（标准库 57 × 4）；端到端 **284/284**（71 × 4）；内置名 **156/156**（35 名 × 4 目标）；示例 **40/40**。
 >
-> **标准库**：`std/` 45 个纯 Serica 模块；**§1.4.1 内置名表 35 项全部四目标落地**，未登记名字是编译期错误。
+> **标准库**：`std/` 45 个纯 Serica 模块，57 个 `.serica` 行为用例。**如实口径（2026-12-18 实测）**：其中 23 篇为接口骨架（含 `stub` 恒值），22 篇为简化实现（玩具级）；真实化归待做清单 §2.3，`grep -rl stub std/` 计数 23，目标 0。**§1.4.1 内置名表 35 项全部四目标落地**，未登记名字是编译期错误。
 >
-> **明确未做（均为需人定规格或人才能做）**：u64 完整语义、拼音表全量定稿（314 缺字）、`bare` profile 四项前置能力、`ACCEPTANCE.sha256` 人工封存、M9 全量 token 流（词→组映射需人工编纂）。**已落地**：泛型单态化、四目标真并发、异常捕获、六个转换器、`fmt`/`doc`/`pack`/`lsp`、M9 最小自举闭环。
+> **明确未做（均为需人定规格或人才能做）**：u64 完整语义、拼音表全量定稿（实测 379 缺字，`docs/pinyin-coverage.md`）、`bare` profile 四项前置能力、M9 全量 token 流（词→组映射需人工编纂）。**已落地**：泛型单态化、四目标真并发、异常捕获、六个转换器、`fmt`/`doc`/`pack`/`lsp`、M9 最小自举闭环。
 
 ---
 
@@ -128,9 +128,9 @@
 
 1. **词表封版可核对**：115 条目 / 113 唯一词形 / 13 类符号 / 16 种句式 / 28 条语义硬规则。数字写死在规格里，`serica gate` 会校验。
 2. **每层可独立验证**：L1 打印回源码 `diff` 原文件；L2 打印成 `.serica` 人工/AST 比对；L3（`.smir`）指令选择与寄存器分配前语义核对；L4 反汇编比对。四层 IR 逐层定位（D-0009）。
-3. **124 条反例进一致性套件**：规格里的反例不是文字描述，是可执行的测试条目（`tests/一致性/反例/*.serica`；`cases.json` total 221 为正例表）。
+3. **136 条反例进一致性套件**：规格里的反例不是文字描述，是可执行的测试条目（`tests/一致性/反例/*.serica`，`cases.json` 登记 `expect` 与 `layer`）。
 4. **`.sir` 是文本**：人类可读、diff 友好、不用写 dump 工具，Taycho-OS 与编译器解耦。
-5. **诊断给码位列**：`seed/diag` 同时给出码位（code point）列与显示列，全角标点不会让报错列号偏移。
+5. **诊断给码位列**：`archive/seed/diag` 同时给出码位（code point）列与显示列，全角标点不会让报错列号偏移。
 
 ### 2.7 局限（含影响范围与规避方式）
 
@@ -163,7 +163,7 @@
 | `serica build --target c / rust` | ✅ | 生成源码并调用下游工具链产出可执行文件 |
 | `serica run <file>` | ✅ | 编译并运行，示例输出与 `.expected` 一致 |
 | `serica fmt <file>` | ✅ | 格式化（§1.2.1），`--check` 核对模式 |
-| `serica doc <file>` | ✅ | Markdown 文档生成（`seed/docgen`） |
+| `serica doc <file>` | ✅ | Markdown 文档生成（`archive/seed/docgen`） |
 | `serica pack` | ✅ | `.spkg` 打包（`--检查` / `--解包`） |
 | `serica lsp` | ✅ | stdio JSON-RPC，五层诊断 |
 
@@ -239,7 +239,7 @@
 ### 4.1 标点参与语法，不只是关键字翻译
 
 - **价值**：中文编程若只换关键字，本质仍是英文语言。标点进入语法层才算真中文。
-- **实现方式**：13 类符号各有唯一职责（`seed/lex/token.go` 的 262 行定义）；词法层强制半角符号报错、全角小数点归一（`seed/lex/lexer.go`，904 行）。
+- **实现方式**：13 类符号各有唯一职责（`archive/seed/lex/token.go` 的 262 行定义）；词法层强制半角符号报错、全角小数点归一（`archive/seed/lex/lexer.go`，904 行）。
 - **差异化**：`（）` 已占用为注释，因此**不用括号做表达式分组**，改用「复合表达式必须拆句」。代价是写不出 `（甲加上乙）乘以丙`，收益是零歧义、零符号膨胀。
 - **证据**：`./serica lex tests/示例/加法.serica` 输出 token 流；60 条反例中半角与缩进类全部命中。
 
@@ -255,21 +255,21 @@
 - **价值**：语言设计最容易失控的地方是「想到一个词加一个词」，永远收敛不了。
 - **实现方式**：词表写死在规格 §1.3，115 条目（28+15+6+16+6+8+4+3+7+12+10）逐组相加；去重后 **113 唯一词形**（2 处同形异位；手册原文写 112 是笔误，见 R-SER-80 / `docs/manual-gaps.md`）。新能力走内置名表（§1.21，开放增长不需签字）或已有 16 句式。
 - **差异化**：计数口径写死——说「词表规模」用 115，说「要背多少个词」用 113。避免漂移。
-- **证据**：`./serica gate` 的 `nowords` 项；`spec/SERICA_LANG_SPEC.md` §1.20 词表覆盖自检。
+- **证据**：`./serica gate` 的 `nowords` 项；规格 §1.20 词表覆盖自检（规格正文不在仓库内）。
 
 ### 4.4 诊断给码位列
 
 - **价值**：全角标点在终端里占两列，报错列号按显示宽度算会偏移，指向错误位置。
-- **实现方式**：`seed/diag`（343 行）同时输出码位列与显示列。
+- **实现方式**：`archive/seed/diag`（343 行）同时输出码位列与显示列。
 - **差异化**：多数编译器只给显示列或只给字节偏移。
-- **证据**：`seed/diag/diag_test.go` 单测覆盖。
+- **证据**：`archive/seed/diag/diag_test.go` 单测覆盖。
 
-### 4.5 124 条反例进可执行套件
+### 4.5 136 条反例进可执行套件
 
 - **价值**：规格里的「这是错的」如果只是文字，实现者会各自理解。
 - **实现方式**：反例落成 `tests/一致性/反例/` 下的实际文件，`cases.json` 记录 `expect` 与 `layer`。
 - **差异化**：规格与测试绑定，改了规格不改测试就会红。
-- **证据**：`serica test tests/一致性` → `条目 223（词法 17，语法 137，名字 13，类型 33，语义 21）`，**通过 222 / 运行 222（跳过 1，失败 0）**，另 1 条挂起（err-029 规格冲突，交人定）。
+- **证据**：`serica test tests/一致性` → `条目 239（词法 17，语法 142，名字 16，类型 41，语义 21）`，**通过 239 / 运行 239（跳过 0，失败 0）**（2026-12-18 实测）。
 
 ### 4.6 发射到现成后端，语义全在自己手里
 
@@ -338,7 +338,7 @@
 
 ### 5.10 一致性套件总数按实测更正而不是按声明
 
-- **场景**：`cases.json` 原声明 `total: 120`，实际条目 122（词法 12 / 语法 75 / 名字 10 / 类型 16 / 语义 9）。
+- **场景**：`cases.json` 原声明 `total: 120`，当时实测 122 条（词法 12 / 语法 75 / 名字 10 / 类型 16 / 语义 9），其后逐轮补条目，现为 239 条。
 - **处理方式**：把 `total` 改成实测值，并在 `note` 里写清原委，同时记入 [ERRORS.md](./ERRORS.md)。
 - **原因**：声明数字与实测不一致时，改声明还是改实测？——改声明并留痕。虚高的数字会让「覆盖率」失真。
 
@@ -389,7 +389,7 @@
 
 | 内容 | 路径 | 许可 |
 |---|---|---|
-| 编译器实现 | `seed/`、`compiler/`、`runtime/`、`std/` | MIT |
+| 编译器实现 | `archive/seed/`（Go 种子）、`compiler/`（自研链）、`std/` | MIT |
 | 语言规格与文档 | `spec/`、`docs/`、`README*.md` | MIT |
 | 测试用例 | `tests/` | MIT |
 | 构建与工具脚本 | `tools/`、`Makefile` | MIT |
@@ -419,11 +419,11 @@
 
 ```bash
 git clone https://github.com/ntars/serica.git
-cd Serica
-go build -o serica ./seed/
+cd serica
+go build -o serica ./archive/seed/
 ```
 
-**入口是包 `seed/` 而不是单文件 `seed/main.go`** —— 同包还有 `consistency.go`、`gate.go`，只编单文件会漏掉这两个文件，`test` 和 `gate` 命令会缺失。
+**入口是包 `archive/seed/` 而不是单文件 `archive/seed/main.go`** —— 同包还有 `consistency.go`、`gate.go`，只编单文件会漏掉这两个文件，`test` 和 `gate` 命令会缺失。
 
 ### 7.3 验证
 
@@ -438,7 +438,7 @@ go build -o serica ./seed/
 
 ```bash
 git pull
-go build -o serica ./seed/
+go build -o serica ./archive/seed/
 ```
 
 版本兼容承诺见 `CHANGELOG.md`；当前 `1.0.0`（已发布）。
@@ -455,7 +455,7 @@ go build -o serica ./seed/
 FROM golang:1.27 AS build
 WORKDIR /src
 COPY . .
-RUN go build -o /serica ./seed/
+RUN go build -o /serica ./archive/seed/
 FROM scratch
 COPY --from=build /serica /serica
 ENTRYPOINT ["/serica"]
@@ -467,8 +467,8 @@ ENTRYPOINT ["/serica"]
 
 ```bash
 git clone https://github.com/ntars/serica.git
-cd Serica
-go build -o serica ./seed/
+cd serica
+go build -o serica ./archive/seed/
 ```
 
 ```bash
@@ -482,7 +482,7 @@ go build -o serica ./seed/
 
 # 3. 跑语法层一致性套件
 ./serica test tests/一致性/ --layer 语法
-# 预期：通过 222 / 运行 222（跳过 1，失败 0）；语法层 137/137
+# 预期：通过 142 / 运行 142（跳过 97，失败 0）；语法层 142/142
 
 # 4. 全量门禁
 ./serica gate
@@ -551,14 +551,14 @@ Serica 无配置文件、无环境变量。行为由命令行参数决定。
 
 | 包 | 文件 | 行数 | 职责 |
 |---|---|---:|---|
-| `seed`（main） | `main.go` | 651 | CLI 入口与子命令分发 |
-| `seed` | `consistency.go` | 300 | 一致性套件执行器 |
-| `seed` | `gate.go` | 117 | 六项门禁 |
-| `seed/lex` | `lexer.go` | 904 | 词法分析 |
-| `seed/lex` | `token.go` | 262 | token 类型定义（13 类符号） |
-| `seed/parse` | `parser.go` | 1659 | 语法分析 |
-| `seed/parse` | `ast.go` | 578 | AST 定义 |
-| `seed/diag` | `diag.go` | 97 | 诊断（码位列 + 显示列） |
+| `archive/seed`（main） | `main.go` | 651 | CLI 入口与子命令分发 |
+| `archive/seed` | `consistency.go` | 300 | 一致性套件执行器 |
+| `archive/seed` | `gate.go` | 117 | 六项门禁 |
+| `archive/seed/ed/lex` | `lexer.go` | 904 | 词法分析 |
+| `archive/seed/ed/lex` | `token.go` | 262 | token 类型定义（13 类符号） |
+| `archive/seed/ed/parse` | `parser.go` | 1659 | 语法分析 |
+| `archive/seed/ed/parse` | `ast.go` | 578 | AST 定义 |
+| `archive/seed/diag` | `diag.go` | 97 | 诊断（码位列 + 显示列） |
 | **合计** | — | **4657** | — |
 
 ### 10.4 限流与配额
@@ -570,51 +570,42 @@ Serica 无配置文件、无环境变量。行为由命令行参数决定。
 ## 十一、目录结构
 
 ```text
-Serica/
-├── seed/                   Go 种子编译器（已实现：词法 + 语法）
-│   ├── main.go             CLI 入口与子命令分发（1584 行）
-│   ├── consistency.go      一致性套件执行器（335 行）
-│   ├── gate.go             六项门禁（117 行）
-│   ├── lex/                词法分析（lexer.go 904 / token.go 262）
-│   ├── parse/              语法分析（parser.go 1659 / ast.go 578）
-│   └── diag/               诊断，码位列 + 显示列（343 行）
-├── spec/                   语言规格与决策记录（MIT）
-│   └── SERICA_LANG_SPEC.md
-├── tests/                  一致性套件（MIT，规格的可执行部分）
-│   ├── 示例/               规格示例源码
-│   └── 一致性/
-│       ├── cases.json      221 正例（词法 16 / 语法 137 / 名字 13 / 类型 33 / 语义 20）
-│       ├── 正例/
-│       └── 反例/
-├── docs/                   设计文档
-│   └── design/ARCHITECTURE.md
-├── tools/                  构建与工具脚本
-├── src/                    早期 C 脚手架，**未参与当前构建**
-├── compiler/ 【待建】      Serica 自举编译器（当前仅 lexer + parser，四目标满分）
-├── seed/rt/                运行时（GC / 异常 / 协程测试）
-├── std/                    标准库 45 模块（纯 Serica）
-├── VERSION                 `1.0.0`
+serica/
+├── archive/seed/           Go 种子编译器（`make build` / `gate` 的入口）
+├── bootstrap/              自举引导（bootstrap-compiler、bootstrap.sh、serica-seed）
+├── compiler/               自研编译链（Serica 源码：lex / parse / names / check / mono / lower / emit / link / rt / pkg / smir / opt / drive / diag / acceptance / bootstrap）
+├── conformance/            一致性套件
+├── docs/                   设计、校勘、教程、发布与指标
+├── examples/               示例程序
+├── fuzz/                   模糊测试
+├── gomp/                   并发运行时（Go）
+├── packaging/              各平台打包（Homebrew / APT / Scoop / Chocolatey / Docker）
+├── scripts/                构建与验收脚本
+├── spec/                   语言规格、决策与证明
+├── std/                    标准库（Serica）
+├── tests/                  测试用例
+├── tools/                  辅助工具
+├── VERSION                 当前版本 `1.0.0`
 ├── go.mod                  Go 1.27.4
 ├── Makefile
 ├── LICENSE                 MIT 全文
 ├── CHANGELOG.md            按 Keep a Changelog
+├── ERRORS.md               错误与更正留痕
 ├── CONTRIBUTING.md
 ├── CODE_OF_CONDUCT.md
 ├── SECURITY.md
-├── ERRORS.md               错误与更正留痕
-├── PROGRESS.md
-├── TODO.md
 └── THIRD-PARTY.md          第三方组件与商标声明
 ```
 
 | 层 | 职责 | 不含 |
 |---|---|---|
-| `seed/` | 可运行的 Go 种子编译器（引导器，永久保留） | 自举后的实现 |
-| `spec/` | 语言规格，唯一真源在仓库外开发手册，此为副本或摘录 | 实现代码 |
+| `archive/seed/` | 可运行的 Go 种子编译器（引导器，永久保留） | 自举后的实现 |
+| `compiler/` | 自研编译链（Serica 编写，按层组织） | Go 种子实现 |
+| `spec/` | 语言规格、决策与证明 | 实现代码 |
 | `tests/` | 规格的可执行形式 | 性能测试 |
-| `docs/` | 架构决策与设计说明 | 教程 |
-| `src/` | 早期 C 脚手架，**不参与构建** | 当前任何产物 |
-| `runtime/` `std/` `boot/` `compiler/` | 规划中，尚未创建 | — |
+| `docs/` | 架构决策、教程与设计说明 | 实现代码 |
+| `std/` | 标准库（纯 Serica） | 编译器实现 |
+| `bootstrap/` `packaging/` `scripts/` `tools/` | 自举、打包与验收工具 | — |
 
 ---
 
@@ -624,7 +615,7 @@ Serica/
 
 - 机器：本机 macOS（Apple Silicon）
 - Go：1.27.4
-- 对象：`tests/示例/加法.serica`（最小示例）与 `tests/一致性/` 全量（221 条目）
+- 对象：`tests/示例/加法.serica`（最小示例）与 `tests/一致性/` 全量（239 条目）
 
 ### 12.2 测试方法
 
@@ -634,9 +625,9 @@ Go 内置 `testing` 与 `time` 包；`serica gate` 内含计时。
 
 | 操作 | 规模 | 结果 |
 |---|---|---|
-| `go build -o serica ./seed/` | 4657 行 | 冷编译约 1–2s（无外部依赖） |
+| `go build -o serica ./archive/seed/` | 4657 行 | 冷编译约 1–2s（无外部依赖） |
 | `serica lex` 单文件 | 最小示例 | < 10ms |
-| `serica test tests/一致性` | 221 条目 | 秒级 |
+| `serica test tests/一致性` | 239 条目 | 秒级 |
 | `serica gate` | 六项 | 秒级 |
 
 **注**：本项目当前不走编译热路径（不产生 IR/机器码），性能不是瓶颈。表中数字为量级估计，非精确基准；精确数字需在各机器上复跑 `serica gate`。
@@ -737,11 +728,11 @@ Go 交叉编译支持全部平台；未验证项不影响 `go build`。
 |---|---|---|---|---|
 | 1 | 名字层已实现，但无块级作用域/遮蔽 | 篇级名全篇可见，局部先定义后使用 | 遵守 §2.7 约束 | `spec/semantics/S-021.md` |
 | 2 | 类型层已实现，但数据模型受限 | 列表元素仅 `i64`、泛型仅整数实例、无符号/宽度类型只有语法 | 见 §15.1 局限表 | `docs/semantic-gaps.md` |
-| 3 | `lsp` 只做诊断、`pack` 无依赖解析 | 无补全/跳转/包版本管理 | 编辑器语法高亮待补 | §5 / `seed/lsp` |
-| 4 | 一致性套件 `total` 曾虚报 120 | 覆盖率失真 | 已按实测更正为 122 | [ERRORS.md](./ERRORS.md) |
+| 3 | `lsp` 只做诊断、`pack` 无依赖解析 | 无补全/跳转/包版本管理 | 编辑器语法高亮待补 | §5 / `archive/seed/lsp` |
+| 4 | 一致性套件 `total` 曾虚报 120 | 覆盖率失真 | 已按实测更正为 239 | [ERRORS.md](./ERRORS.md) |
 | 5 | 反例 `err-029` 规格冲突 | §1.4.5 未要求注释以句号收，§1.19#29 要求，正例 `全词.serica:41,44` 与之矛盾 | 挂起，交人裁决 | [ERRORS.md](./ERRORS.md) |
 | 6 | ~~NOTICE 仍描述 v2 方向~~ | 已按 v3 重写为 `THIRD-PARTY.md`，「不得出现 `.c` / `libLLVM`」的旧表述已删除 | 已修复 | §15.3 |
-| 7 | `src/` 是早期 C 脚手架 | 不参与构建，易误导 | 已标注「未参与当前构建」 | §11 |
+| 7 | ~~`src/` 是早期 C 脚手架~~ | 已移除；旧 Go 种子归档在 `archive/seed/` | 已修复 | §11 |
 | 8 | 1.0.0 已发布 | 版本兼容承诺见 CHANGELOG | `git clone` + `go build` 或取 Release | §7.4 |
 | 9 | ~~CI 的 `.c` 检查与其声明不符，当前为红~~ | 已修：检查收窄为「构建产物中的 `.c`」，`tests/` 下转换器输入夹具与运行时压力夹具不再误判；同时 `git ls-files` 加 `core.quotepath=false` 以正确处理中文路径 | 本地模拟检查通过；CI job `build`/`test` 已扩到三平台 | `.github/workflows/docs-check.yml` |
 
@@ -771,31 +762,13 @@ Go 交叉编译支持全部平台；未验证项不影响 `go build`。
 ### 15.3 待同步文档
 
 - **`THIRD-PARTY.md`**：已按 v3 方向重写「三、构建期工具链」与「四、链接期组件」两节，旧 NOTICE 中与四目标发射冲突的表述已删除。
-- **`spec/SERICA_LANG_SPEC.md`**：§1.4.5 与 §1.19#29 冲突，待规格修订（需决策记录 + 人签字）。
+- **语言规格（仓库外）**：§1.4.5 与 §1.19#29 冲突，待规格修订（需决策记录 + 人签字）。
 
-### 15.4 CI 的 `.c` 检查与它自己声明的规则不一致
+### 15.4 CI 文档校验
 
-`.github/workflows/` 里那一步的名字是「校验无 .c 中间产物」，注释写的是「构建产物中不得出现 `.c` 中间文件」，而实现是：
-
-```bash
-hits=$(git ls-files '*.c' '*.cc' '*.cpp' '*.h' '*.hpp' | grep -v '^spec/' || true)
-```
-
-`git ls-files` 列的是**全部已跟踪文件**，不是构建产物。于是两个手写的测试夹具被判违规：
-
-| 文件 | 性质 | 被谁用 |
-|---|---|---|
-| `tests/运行时/gc_压力.c` | 手写的 GC 压力测试源码，20 万轮分配 | `seed/rt/gc_test.go` 读入后用 `clang` 编译到临时目录执行 |
-| `tests/运行时/异常_压力.c` | 手写的异常 / Result 运行时测试源码 | `seed/rt/exception_test.go` 同上 |
-
-它们**不是构建中间产物** —— 不进 `dist`，不由编译器生成，而是人写的、被 Go 测试当夹具读取的一次性程序。本仓库另有一处先例说明团队对这条红线的处理方式：真正的 C 运行时模板存为 `seed/rt/runtime_c.txt`（856 行），由 `go:embed` 加载，就是为了避开「仓库里出现 `.c`」这个字形。测试夹具没有跟着改成 `.txt`，于是被扫了出来。
-
-**两条修法，取其一**：
-
-1. **改判据**（推荐）：把 `git ls-files` 换成对构建输出目录的扫描（`dist/` / `build/` / `*.o` / `*.obj`），或在 `grep -v` 里加一条 `^tests/`。理由：规则的语义是「不许把 C 当实现语言」，不是「文件名不许以 `.c` 结尾」，而测试夹具恰恰是在用 C 验证非 C 实现的运行时。
-2. **改夹具名**：两个文件改为 `.c.txt`，`gc_test.go` / `exception_test.go` 里 `os.ReadFile` 的路径同步。这与 `runtime_c.txt` 的既有做法一致，但每加一个夹具都要记得改名，属「靠人记住」的约束。
-
-**当前状态**：CI 自 `34bb4a1` 起为红。红旗的成因不是代码有问题，是判据比规则严。不修的理由是它涉及判据语义的取舍，需要人来定；按本仓库「规格冲突交人裁决」的惯例，记在这里而不是自行改掉。
+- **必需文件列表**：`docs-check.yml` 曾把已改名的 `NOTICE` 列为必需文件，导致文档校验作业持续失败；已改为校验 `THIRD-PARTY.md`。
+- **`.c` 检查**：已收窄为排除 `tests/` 下的转换器输入夹具与运行时压力夹具（见 §15.1 #9）。
+- **规格计数校验**：规格正文不在仓库内，该步骤仅在显式提供 `SERICA_SPEC` 环境变量时执行，不再写死本机路径。
 
 ---
 
@@ -803,7 +776,7 @@ hits=$(git ls-files '*.c' '*.cc' '*.cpp' '*.h' '*.hpp' | grep -v '^spec/' || tru
 
 遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。完整记录见 [CHANGELOG.md](./CHANGELOG.md)。
 
-**注意**：`CHANGELOG.md` 记录的版本为**规格版本**，不表示已有可执行产物。
+**注意**：`CHANGELOG.md` 记录已发布版本；`1.0.0` 起同时发布可执行产物（GitHub Release）。
 
 ### [Unreleased]
 
@@ -813,21 +786,21 @@ hits=$(git ls-files '*.c' '*.cc' '*.cpp' '*.h' '*.hpp' | grep -v '^spec/' || tru
 - 明确 LLVM IR 为首个发射器（M4），Rust / C / Go 次之（M5）
 
 #### 新增
-- 语法分析实现（`seed/parse`，2718 行），语法层 **75/75**
+- 语法分析实现（`archive/seed/ed/parse`，2718 行），语法层 **75/75**
 
 ### [0.0.1] — 2026-11-30
 
 #### 新增
-- 词法分析（`seed/lex`，lexer.go 904 + token.go 262 行），13 类符号、115 条目词表、两段分词
-- 语法分析（`seed/parse`）
-- 一致性套件执行器（`seed/consistency.go`）、六项门禁（`seed/gate.go`）
-- 诊断模块（`seed/diag`），码位列 + 显示列
+- 词法分析（`archive/seed/ed/lex`，lexer.go 904 + token.go 262 行），13 类符号、115 条目词表、两段分词
+- 语法分析（`archive/seed/ed/parse`）
+- 一致性套件执行器（`archive/seed/consistency.go`）、六项门禁（`archive/seed/gate.go`）
+- 诊断模块（`archive/seed/diag`），码位列 + 显示列
 - 一致性套件 221 条目（词法 16 / 语法 137 / 名字 13 / 类型 33 / 语义 20）
 
 #### 修复
 - 一致性套件 `total` 从虚报的 120 更正：先记 106，后按分层实测统一为 122
 
-### [v3.1] — 2026-11-27（规格版本）
+### 规格 v3.1 — 2026-11-27
 
 #### 新增
 - 字符字面量语法 `字符【「中」】` / `字符【20013】`
@@ -872,8 +845,8 @@ hits=$(git ls-files '*.c' '*.cc' '*.cpp' '*.h' '*.hpp' | grep -v '^spec/' || tru
 
 ```bash
 git clone https://github.com/ntars/serica.git
-cd Serica
-go build -o serica ./seed/
+cd serica
+go build -o serica ./archive/seed/
 ./serica gate     # 基线必须全绿再动手
 ```
 
@@ -967,8 +940,6 @@ Copyright © 2026 Serica contributors. Licensed under the MIT License.
 | [spec/决策/D-0001.md](spec/决策/D-0001.md) | 架构决策记录 D-0001 |
 | [CHANGELOG.md](./CHANGELOG.md) | 规格版本更新记录 |
 | [ERRORS.md](./ERRORS.md) | 错误与更正留痕 |
-| [PROGRESS.md](./PROGRESS.md) | 进度 |
-| [TODO.md](./TODO.md) | 待办 |
 | [CONTRIBUTING.md](./CONTRIBUTING.md) | 参与贡献 |
 | [SECURITY.md](./SECURITY.md) | 安全策略 |
 | [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) | 行为准则 |
@@ -981,8 +952,6 @@ Copyright © 2026 Serica contributors. Licensed under the MIT License.
 
 - 规格版本记录：[`CHANGELOG.md`](./CHANGELOG.md)
 - 错误与更正留痕：[`ERRORS.md`](./ERRORS.md)
-- 进度：[`PROGRESS.md`](./PROGRESS.md)
-- 待办：[`TODO.md`](./TODO.md)
 - 许可全文：[`LICENSE`](./LICENSE)
 - 许可全文：[`LICENSE`](./LICENSE)
 - 第三方组件与商标：[`THIRD-PARTY.md`](./THIRD-PARTY.md)
