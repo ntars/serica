@@ -392,9 +392,11 @@ func (s *语义检查) 扫表达式(e parse.Expr) {
 		s.扫表达式(v.Index)
 	case *parse.BinaryExpr:
 		if v.Op == "除以" {
-			if n, ok := v.Right.(*parse.NumberLit); ok && n.Value == "0" {
+			if n, ok := v.Right.(*parse.NumberLit); ok && n.Value == "0" && !n.IsFloat {
 				s.报("常量除零：除数是字面量 0，编译期即报错（§1.20 反例 11）")
 			}
+			// 2026-12-18（第 704 轮，R-SER-399）：浮点除零（0.0/0.0 → NaN、1.0/0.0 → inf）
+			// 是 IEEE-754 合法语义，不报编译错误（spec/语义/浮点.md §3/§4）。
 		}
 		s.扫表达式(v.Left)
 		s.扫表达式(v.Right)
