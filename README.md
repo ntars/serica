@@ -578,7 +578,6 @@ serica/
 ├── docs/                   设计、校勘、教程、发布与指标
 ├── examples/               示例程序
 ├── fuzz/                   模糊测试
-├── gomp/                   并发运行时（Go）
 ├── packaging/              各平台打包（Homebrew / APT / Scoop / Chocolatey / Docker）
 ├── scripts/                构建与验收脚本
 ├── spec/                   语言规格、决策与证明

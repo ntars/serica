@@ -578,7 +578,6 @@ serica/
 ├── docs/                   design, textual criticism, tutorials, release and metrics
 ├── examples/               example programs
 ├── fuzz/                   fuzz tests
-├── gomp/                   concurrency runtime (Go)
 ├── packaging/              platform packaging (Homebrew / APT / Scoop / Chocolatey / Docker)
 ├── scripts/                build and acceptance scripts
 ├── spec/                   language specification, decisions and proofs
