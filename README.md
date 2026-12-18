@@ -1,207 +1,207 @@
 [简体中文](README.md) | [English](README_EN.md)
 
-# 行简 Serica
+# Serica
 
-> **最终目标**：Serica 的最终目标，是建成一门**完全自研**（从词法分析、语法分析、类型检查、机器码生成、链接、运行时到标准库、跨端界面与全部配套工具，不依赖任何外部语言、外部编译器、外部链接器或外部运行时）、**规格完整且零桩**、**以中文为第一等公民**（中文词法、全角标点、中文诊断、拼音派生名、中文文本处理、中文正则引擎、中文证明语言、中文排版）、**通用承载**脚本 / 命令行 / 服务端 / 数据处理 / 桌面与移动界面 / 嵌入式 / 游戏等全部软件形态、**原生运行**于桌面三平台 / 移动双端 / Web / 鸿蒙 / WASI 与云原生 / 嵌入式·RTOS·车机 / 游戏主机十类目标、**具备生产级质量**（可复现构建、模糊与差分测试、覆盖率门禁、性能基线、国密与供应链安全、LTS 发布与迁移）与**完整生态**（标准库、包管理与中央仓库、REPL / DAP / LSP / 编辑器插件 / 文档站 / Playground、社区治理与外部贡献者）、并可通过**正式规范书、一致性认证、教材课程与认证、软著商标与信创标准合规**、可提交（部委信箱与基金会捐赠材料）的**通用中文编程语言**。
+> **Ultimate Goal**: Serica's ultimate goal is to become a **general-purpose Chinese-first programming language** that is **fully self-developed** (from lexing, parsing, type checking and machine-code generation through linking, runtime, standard library, cross-platform UI and every accompanying tool, with no dependence on any external language, compiler, linker or runtime), **complete in specification with zero stubs**, **Chinese-first in every respect** (Chinese lexis, full-width punctuation, Chinese diagnostics, pinyin-derived identifiers, Chinese text processing, a Chinese regex engine, a Chinese proof language and Chinese typesetting), **capable of hosting every software form** (scripts, CLIs, servers, data processing, desktop and mobile UIs, embedded systems, games), **running natively on ten target classes** (three desktop platforms, both mobile platforms, Web, HarmonyOS, WASI/cloud-native, embedded/RTOS/in-vehicle, and game consoles), **backed by production-grade quality** (reproducible builds, fuzzing and differential testing, coverage gates, a performance baseline, SM-series cryptography and supply-chain security, LTS releases and migration) and a **complete ecosystem** (standard library, package manager and central registry, REPL / DAP / LSP / editor plugins / docs site / Playground, community governance and external contributors), and **able to pass a formal specification, conformance certification, textbooks / courses / certification, software-copyright, trademark and Xinchuang standards compliance, and ready for submission** (ministerial mailbox and foundation donation materials).
 >
-> *（以上为最终目标态声明，非当前现状；当前进度与已做 / 未做见下方「当前状态」。）*
+> *(This is a statement of the final target state, not current status; see "Current state" below for progress and done / not-done items.)*
 
-**一门全中文的通用编程语言，同时是一个多源语言编译枢纽：上游接受 Python / JS / Go / C / Rust / Dart，中间是全中文可读的规范表示，下游发射到 LLVM IR、Rust、C 与 Go（四个目标现已全部接通，均能产出可执行文件）。**
+**A Chinese-first general-purpose programming language that is also a multi-source compilation hub: it takes Python / JS / Go / C / Rust / Dart upstream, produces a human-readable Chinese intermediate representation, and emits to LLVM IR, Rust, C and Go (all four targets are now connected and produce executables).**
 
-> **仓库描述 / Description**
+> **Repository Description**
 >
 > `行简 Serica：一门全中文的通用编程语言——标识符、关键字与标点均为中文；三层 IR 发射到 LLVM IR、Rust、C 与 Go 四类目标，词表已封版 115 条目，M9 自举三判据全部达标。 | Serica: a Chinese-first general-purpose language — Chinese keywords, three-layer IR emitting to LLVM IR, Rust, C and Go, a frozen 115-entry vocabulary, all three self-hosting criteria met at M9.`
 >
-> **话题标签 / Topics**（20 个，仅英文）
+> **Topics** (20, English only)
 >
-> `chinese`、`chinese-programming`、`cjk`、`programming-language`、`compiler`、`language-design`、`cross-platform`、`non-english`、`unicode`、`bootstrap`、`self-hosting`、`general-purpose-language`、`systems-programming`、`native-code`、`wasm`、`arm64`、`concurrency`、`monomorphization`、`automatic-reference-counting`、`bare-metal`
+> `chinese`, `chinese-programming`, `cjk`, `programming-language`, `compiler`, `language-design`, `cross-platform`, `non-english`, `unicode`, `bootstrap`, `self-hosting`, `general-purpose-language`, `systems-programming`, `native-code`, `wasm`, `arm64`, `concurrency`, `monomorphization`, `automatic-reference-counting`, `bare-metal`
 
 ![Status](https://img.shields.io/badge/status-1.0.0%20selfhost-blue?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev/)
 
-> **当前状态（必须读）**：`1.0.0`，**M9**（自举三判据全部 100%）。LLVM IR / Rust / C / Go 四目标全部接通并可产出可执行文件；`go run ./seed gate` **全部通过**（build / vet / test / consistency / version / nowords）。
+> **Current state (must read)**: `1.0.0`, **M9** (all three self-hosting criteria 100%). All four targets — LLVM IR, Rust, C and Go — are connected and produce executables; `go run ./seed gate` **passes fully** (build / vet / test / consistency / version / nowords).
 >
-> | 层 | 状态 |
+> | Layer | Status |
 > |---|---|
-> | ① 词法 | ✅ 已实现 |
-> | ② 语法 | ✅ 已实现（16 句式 / 27 种段） |
-> | ③ 名字解析 | ✅ 已实现 |
-> | ④ 类型检查 | ✅ 已实现（结果对账、真假算术拦截） |
-> | ⑤ 单态化 | ✅ 已实现（泛型真单态化，R-SER-274 递归配型，四目标通） |
-> | ⑥ 降级到 `.sir` | ✅ 已实现（三层 IR 可导出） |
-> | ⑦ 四发射器 | ✅ LLVM IR / Go / C / Rust |
-> | ⑧ 目标编译 | ✅ `build` 调下游工具链产出可执行文件 |
-> | ⑨ 运行时 | ✅ ARC、四目标真并发、异常捕获（标志+短路返回，非异常表零代价） |
-> | ⑩ 源语言转换 | ✅ Python / JS / Go / C / Rust / Dart 六个前端均落地并有验收 |
+> | ① Lexing | ✅ Implemented |
+> | ② Parsing | ✅ Implemented (16 statement forms / 27 section kinds) |
+> | ③ Name resolution | ✅ Implemented |
+> | ④ Type checking | ✅ Implemented (result reconciliation, boolean/arithmetic interception) |
+> | ⑤ Monomorphisation | ✅ Implemented (true generic monomorphisation, R-SER-274 recursive instantiation, all four targets) |
+> | ⑥ Lowering to `.sir` | ✅ Implemented (three IR layers exportable) |
+> | ⑦ Four emitters | ✅ LLVM IR / Go / C / Rust |
+> | ⑧ Target compilation | ✅ `build` invokes downstream toolchains to produce executables |
+> | ⑨ Runtime | ✅ ARC, real concurrency on four targets, exception capture (flag + short-circuit return, not zero-cost exception tables) |
+> | ⑩ Source-language conversion | ✅ Six front ends — Python / JS / Go / C / Rust / Dart — landed and verified |
 >
-> **代码规模**：`archive/seed/` 当前 **49249 行** Go（2026-12-18 实测 `find archive/seed -name "*.go" | xargs wc -l`；2026-12-15 前的口径 `seed/` 40947 行已过时，目录于归档时改名，D-0010）。另 `archive/seed/rt/runtime_c.txt` 为 C 运行时模板。
+> **Code size**: `archive/seed/` currently **49,249 lines** of Go (measured 2026-12-18 with `find archive/seed -name "*.go" | xargs wc -l`; the pre-2026-12-15 figure of 40,947 lines under `seed/` is obsolete — the directory was renamed on archiving, D-0010). A C runtime template also lives at `archive/seed/rt/runtime_c.txt`.
 >
-> **实测**（单一来源 `docs/metrics.json`；`bash scripts/acceptance/metrics.sh --check` 每次全量验收核对，2026-12-18 值）：一致性 **239/239**（跳过 0，失败 0）；标准库 **57/57**；四目标 **228/228**（标准库 57 × 4）；端到端 **284/284**（71 × 4）；内置名 **156/156**（35 名 × 4 目标）；示例 **40/40**。
+> **Measured** (single source `docs/metrics.json`; `bash scripts/acceptance/metrics.sh --check` verifies on every full acceptance run; values as of 2026-12-18): conformance **239/239** (0 skipped, 0 failed); standard library **57/57**; four targets **228/228** (standard library 57 × 4); end-to-end **284/284** (71 × 4); builtins **156/156** (35 names × 4 targets); examples **40/40**.
 >
-> **标准库**：`std/` 45 个纯 Serica 模块，57 个 `.serica` 行为用例。**如实口径（2026-12-18 实测）**：其中 23 篇为接口骨架（含 `stub` 恒值），22 篇为简化实现（玩具级）；真实化归待做清单 §2.3，`grep -rl stub std/` 计数 23，目标 0。**§1.4.1 内置名表 35 项全部四目标落地**，未登记名字是编译期错误。
+> **Standard library**: `std/` has 45 pure-Serica modules and 57 `.serica` behaviour cases. **Honest accounting (measured 2026-12-18)**: 23 are interface skeletons (containing `stub` placeholders) and 22 are simplified (toy-grade) implementations; realising them is tracked in the to-do list §2.3 (`grep -rl stub std/` counts 23, target 0). **All 35 builtin names in §1.4.1 landed on four targets**; an unregistered name is a compile-time error.
 >
-> **明确未做（均为需人定规格或人才能做）**：u64 完整语义、拼音表全量定稿（实测 379 缺字，`docs/pinyin-coverage.md`）、`bare` profile 四项前置能力、M9 全量 token 流（词→组映射需人工编纂）。**已落地**：泛型单态化、四目标真并发、异常捕获、六个转换器、`fmt`/`doc`/`pack`/`lsp`、M9 最小自举闭环。
+> **Explicitly not done (all need human specification or human work)**: full u64 semantics, final pinyin table (379 characters missing, measured; `docs/pinyin-coverage.md`), `bare` profile four preconditions, full M9 token stream (the word→group map needs manual compilation). **Landed**: generic monomorphisation, real concurrency on four targets, exception capture, six converters, `fmt`/`doc`/`pack`/`lsp`, and the minimal M9 self-hosting loop.
 
 ---
 
-## 一、项目名称与定位
+## 1. Project Name and Positioning
 
-**是什么**：Serica 有三个身份，一套内核。
+**What it is**: Serica has three identities on one core.
 
-| 身份 | 是什么 | 谁用 |
+| Identity | What it is | Who uses it |
 |---|---|---|
-| **一门语言** | 全中文通用编程语言，关键字、标识符、标点全中文 | 想用中文写程序的人 |
-| **一个枢纽** | 多源语言 → Serica AST → 多目标语言 | 想跨语言移植的人 |
-| **一个 OS 的底座** | `.sir` 作为 [Taycho-OS](https://github.com/ntars/Taycho-OS) 的唯一输入格式 | Taycho-OS |
+| **A language** | A fully Chinese general-purpose programming language: keywords, identifiers and punctuation all Chinese | People who want to write programs in Chinese |
+| **A hub** | Multiple source languages → Serica AST → multiple target languages | People porting across languages |
+| **An OS substrate** | `.sir` as the sole input format for [Taycho-OS](https://github.com/ntars/Taycho-OS) | Taycho-OS |
 
-**一句话定位**：一个把多语言源码翻译成全中文可读 IR、再发射到四种现成后端的编译器工具链。
+**One-sentence positioning**: a compiler toolchain that translates multi-language source into a fully Chinese, human-readable IR and then emits to four off-the-shelf backends.
 
-**当前版本**：`1.0.0`（`VERSION`）｜**维护状态**：活跃开发，单人项目｜**默认分支**：`main`
+**Version**: `1.0.0` (`VERSION`) ｜ **Maintenance**: active development, single maintainer ｜ **Default branch**: `main`
 
 ---
 
-## 二、项目简介
+## 2. Introduction
 
-### 2.1 背景
+### 2.1 Background
 
-中文编程语言长期停在「把关键字翻译成中文」这一步：语法照搬 C，标点仍是半角的 `{};()`，本质是英文语言的皮。往下一层——标点参与语法、诊断给出码位列、类型系统按中文表达习惯设计、工具链能自举——几乎没有项目做过。
+Chinese programming languages have long stopped at "translating keywords": syntax copied from C, punctuation still half-width `{};()`, essentially an English language wearing a coat. One level down — punctuation participating in grammar, diagnostics reporting code-point columns, a type system designed around Chinese expression habits, a toolchain that can self-host — almost no project has done it.
 
-同时，跨语言移植的现状是「一对一串行翻译」：Python 转 Rust 写一个工具，JS 转 Go 再写一个。每对语言组合都要重做一遍，N 种源语言乘 M 种目标语言等于 N×M 套转换器。
+Meanwhile cross-language porting is one-to-one and serial: write a tool for Python to Rust, another for JS to Go. Every language pair starts over, so N source languages × M targets means N×M converters.
 
-### 2.2 要解决的问题
+### 2.2 Problems addressed
 
-| 问题 | 现状 | 本项目的答案 |
+| Problem | Status quo | This project's answer |
 |---|---|---|
-| 中文编程只到「关键词翻译」 | 语法是英文语言的结构，中文只是替换符号 | 标点**参与语法**：`：` 开段、`。` 结句、`【】` 调用、`〈〉` 类型标注、`（）` 注释。零空格、顶格、无花括号 |
-| 跨语言移植是 N×M 组合 | 每对语言写一套转换器 | **三层 IR**：N 个源语言解析器 + M 个发射器，共 N+M 个模块 |
-| 自研后端走不完 | 自研 x86_64 / arm64 / WASM 三个后端 = 数万行汇编级代码加三种产物格式 | **发射到现成后端**：Serica 只做语义与类型，指令选择交给 `llc` / `rustc` / `cc` / `go` |
-| IR 出问题定位不到层 | 单层 IR，错在哪一层说不清 | **每层可独立验证**：L1 打印回源码 diff、L2 打印成 `.serica` 比对、L3 编译运行比输出 |
-| 词表无限膨胀 | 想到一个加一个，永远收敛不了 | **词表封版 115 条目**，新能力走内置名表或已有 16 种句式 |
+| Chinese programming stops at "keyword translation" | Syntax is English-language structure; Chinese only replaces symbols | Punctuation **participates in grammar**: `：` opens a section, `。` ends a sentence, `【】` calls, `〈〉` annotates types, `（）` comments. Zero spaces, flush-left, no curly braces |
+| Cross-language porting is an N×M matrix | One converter per language pair | **Three-layer IR**: N source-language parsers + M emitters = N+M modules |
+| A self-built backend cannot be finished | Self-built x86_64 / arm64 / WASM backends mean tens of thousands of lines of assembly-level code plus three object formats | **Emit to existing backends**: Serica does semantics and types only; instruction selection goes to `llc` / `rustc` / `cc` / `go` |
+| IR failures cannot be localised | A single IR layer cannot tell which stage went wrong | **Every layer independently verifiable**: L1 prints back to source for diff, L2 prints to `.serica` for comparison, L3 compiles and runs to compare output |
+| Unbounded vocabulary growth | Add a word on every new idea; never converges | **Vocabulary frozen at 115 entries**; new capabilities go through the builtin-name table or the 16 existing statement forms |
 
-### 2.3 核心思路
+### 2.3 Core approach
 
 ```text
-.serica 源码 / Python / JS / Go / C / Rust / Dart
+Serica source / Python / JS / Go / C / Rust / Dart
   │
-  ├─① 词法 ────────────────────────→ token 流
-  ├─② 语法 ────────────────────────→ AST
-  ├─③ 名字 ────────────────────────→ 带符号的 AST
-  ├─④ 类型 ────────────────────────→ 类型标注 AST
-  ├─⑤ 单态 ────────────────────────→ 无泛型 AST
-  ├─⑥ 降级 ────────────────────────→ .sir（中层 IR，文本，语言无关）
+  ├─① Lex ──────────────────────────→ token stream
+  ├─② Parse ────────────────────────→ AST
+  ├─③ Names ────────────────────────→ AST with symbols
+  ├─④ Types ────────────────────────→ type-annotated AST
+  ├─⑤ Monomorphise ─────────────────→ AST without generics
+  ├─⑥ Lower ────────────────────────→ .sir (middle-layer IR, text, language-agnostic)
   │
-  └─⑦ 发射 ─┬─→ Rust AST  → .rs  → rustc
-            ├─→ C AST     → .c   → cc
-            ├─→ Go AST    → .go  → go build
-            └─→ LLVM AST  → .ll  → llc
+  └─⑦ Emit ──┬─→ Rust AST  → .rs  → rustc
+             ├─→ C AST     → .c   → cc
+             ├─→ Go AST    → .go  → go build
+             └─→ LLVM AST  → .ll  → llc
 ```
 
-**三层 IR 的确切定义**：
+**Exact definition of the three-layer IR**:
 
-| 层 | 名字 | 形式 | 谁读 | 可验证什么 |
+| Layer | Name | Form | Consumer | What it verifies |
 |---|---|---|---|---|
-| **L1** | 源语言 AST | 各源语言自己的树 | 转换器 | 源程序结构是否被正确理解 |
-| **L2** | Serica AST / `.sir` | Serica 的 AST，语言无关 | 发射器、Taycho-OS | 语义是否被正确表达 |
-| **L3** | 目标语言 AST | Rust/C/Go/LLVM 各自的树 | 目标语言打印器 | 目标代码结构是否正确 |
+| **L1** | Source-language AST | Each source language's own tree | Converter | Whether the source structure was understood correctly |
+| **L2** | Serica AST / `.sir` | Serica's AST, language-agnostic | Emitters, Taycho-OS | Whether semantics were expressed correctly |
+| **L3** | Target-language AST | Rust/C/Go/LLVM trees | Target pretty-printer | Whether the target code structure is correct |
 
-**关键设计：`.sir` 是第⑦层的输入，不是第⑥层的输出。** 这个区别决定了「加一个新目标语言」只需写一个发射器，不必改前面的六层。
+**Key design: `.sir` is the input to layer ⑦, not the output of layer ⑥.** This distinction means "adding a new target language" just needs one emitter and touches none of the earlier six layers.
 
-### 2.4 适用场景
+### 2.4 When to use it
 
-- 想用全中文（含标点）写系统级或应用级程序；
-- 需要把多种源语言统一到一份可读中间表示，再发到多个目标；
-- 研究编译器分层验证方法（每层可独立 diff）；
-- 需要一个能被 OS 直接消费、不链接编译器库的文本 IR。
+- You want to write system-level or application-level programs in fully Chinese (including punctuation);
+- You need to unify multiple source languages into one readable intermediate representation and then emit to multiple targets;
+- You study layered compiler verification (every layer independently diffable);
+- You need a text IR that an OS can consume directly without linking compiler libraries.
 
-### 2.5 不适用场景
+### 2.5 When not to use it
 
-| 不适用 | 原因 |
+| Not suited for | Reason |
 |---|---|
-| 现在就想编译运行 Serica 程序 | 四目标可编译并运行；gate 全绿 |
-| 想要 Python 语义兼容层 | 边界第 2 条：转换是**改写**不是**兼容**，不提供「Python 的 list 语义」 |
-| 想直接调 `cc` / `clang` 编译 `.serica` | 红线第 3 条：自研后端直接产目标文件，零外部编译器（D-0009） |
-| 需要稳定的版本兼容承诺 | `1.0.0`，已发布（tag + GitHub Release） |
-| 只想做中文关键字替换 | 那是套壳，边界第 1 条明确不做 |
+| Wanting to compile and run Serica right now | All four targets compile and run; gate is fully green |
+| Wanting a Python semantic compatibility layer | Boundary #2: conversion is **rewriting**, not **compatibility**; "Python list semantics" are not provided |
+| Wanting to invoke `cc` / `clang` on `.serica` directly | Red line #3: the self-built backend produces object files directly with zero external compilers (D-0009) |
+| Needing a stable version compatibility promise | `1.0.0`, released (tag + GitHub Release) |
+| Only wanting Chinese keyword substitution | That is a wrapper; boundary #1 explicitly excludes it |
 
-### 2.6 优势
+### 2.6 Strengths
 
-1. **词表封版可核对**：115 条目 / 113 唯一词形 / 13 类符号 / 16 种句式 / 28 条语义硬规则。数字写死在规格里，`serica gate` 会校验。
-2. **每层可独立验证**：L1 打印回源码 `diff` 原文件；L2 打印成 `.serica` 人工/AST 比对；L3（`.smir`）指令选择与寄存器分配前语义核对；L4 反汇编比对。四层 IR 逐层定位（D-0009）。
-3. **136 条反例进一致性套件**：规格里的反例不是文字描述，是可执行的测试条目（`tests/一致性/反例/*.serica`，`cases.json` 登记 `expect` 与 `layer`）。
-4. **`.sir` 是文本**：人类可读、diff 友好、不用写 dump 工具，Taycho-OS 与编译器解耦。
-5. **诊断给码位列**：`archive/seed/diag` 同时给出码位（code point）列与显示列，全角标点不会让报错列号偏移。
+1. **Frozen, checkable vocabulary**: 115 entries / 113 unique word forms / 13 symbol classes / 16 statement forms / 28 semantic hard rules. The numbers are fixed in the specification and verified by `serica gate`.
+2. **Every layer independently verifiable**: L1 prints back to source and `diff`s the original; L2 prints to `.serica` for human/AST comparison; L3 (`.smir`) checks semantics before instruction selection and register allocation; L4 disassembly comparison. Four-layer IR with per-layer localisation (D-0009).
+3. **136 negative cases in a consistency suite**: negative cases in the specification are not prose but executable test items (`tests/一致性/反例/*.serica`; `cases.json` records `expect` and `layer`).
+4. **`.sir` is text**: human-readable, diff-friendly, no dump tool needed, decouples Taycho-OS from the compiler.
+5. **Diagnostics report code-point columns**: `archive/seed/diag` emits both code-point and display columns, so full-width punctuation does not shift reported columns.
 
-### 2.7 局限（含影响范围与规避方式）
+### 2.7 Limitations (with impact and workaround)
 
-| 局限 | 影响范围 | 规避方式 |
+| Limitation | Scope of impact | Workaround |
 |---|---|---|
-| **定长数组字符/文本元素四目标不一致** | 同一份 `数组〈字符〉〈4〉` 在 LLVM 输出 0、go 输出 20057、c/rust 编译失败（G-06）；整数与小数元素已四目标一致 | 暂用整数或小数元素；字符元素待统一后端表示 |
-| **LLVM 记录存储在堆上** | 语义已按值拷贝（四目标一致，有 `记录_值语义`/`记录_跨函数字段` 两条用例钉住）；与 §1.10.1 括号里的「栈」字面不符 | 分配策略差异，不影响可观察行为；见 G-02 |
-| **列表元素类型限于整数类、小数、文本、真假与记录** | 五类元素四目标已对拍（整数 `3`、小数 `3.5`、文本 `乙`、真假 `假`、记录 `5`）；指针/引用/数组/函数/联合等内置非记录类型仍报 `E5007` | `std/字典` 设计成整数键 |
-| **`fmt` / `doc` / `pack` / `lsp` 深度有限** | 四项均已实现（`tools：11/11 OK`），但 `lsp` 只做诊断、无补全/跳转；`pack` 只是 JSON 源归档、无依赖解析 | 用 `build` / `run` / `check` 做主流程；见 §15.1 |
-| **反例 `err-029` 挂起** | §1.4.5 未要求注释以句号收，§1.19#29 要求，正例 `全词.serica:41,44` 与之矛盾 | 已挂起待裁决，不改规格也不改测试 |
-| **已发布 1.0.0** | 版本兼容承诺见 `CHANGELOG.md` | `git clone` + `go build`，或直接取 GitHub Release |
-| **M9 自举** | `seed/`（Go）是历史引导器，已归档 `archive/seed/`（D-0009）；`compiler/` 全 Serica | Serica 词法器 71 正例 99.85% 覆盖、自解析 98.73%、段序列 100%、AST 树 74/74（D-0004/D-0005） |
+| **Fixed-length arrays of `字符`/text elements are inconsistent across four targets** | The same `数组〈字符〉〈4〉` prints 0 on LLVM, 20057 on Go, and fails to compile on c/rust (G-06); integer and decimal elements are consistent across four targets | Use integer or decimal elements for now; character-element representation awaits unification across backends |
+| **LLVM record storage is on the heap** | Semantics are by-value copy (consistent on four targets, pinned by `记录_值语义` / `记录_跨函数字段`); differs from the literal "stack" in §1.10.1 | Allocation-strategy difference; observable behaviour unaffected; see G-02 |
+| **List element types limited to integer classes, decimals, text, boolean and records** | Five element kinds are cross-checked on four targets (`3`, `3.5`, `乙`, `假`, records); pointers/references/arrays/functions/unions and other builtin non-record types still raise `E5007` | `std/字典` is designed with integer keys |
+| **`fmt` / `doc` / `pack` / `lsp` are shallow** | All four implemented (`tools: 11/11 OK`), but `lsp` only diagnoses (no completion/goto) and `pack` only archives JSON source (no dependency resolution) | Use `build` / `run` / `check` for the main flow; see §15.1 |
+| **Negative case `err-029` suspended** | §1.4.5 does not require comments to end with a full stop; §1.19#29 does; positive case `全词.serica:41,44` contradicts it | Suspended pending a ruling; neither the spec nor the test is changed |
+| **1.0.0 released** | Version compatibility promise in `CHANGELOG.md` | `git clone` + `go build`, or take the GitHub Release |
+| **M9 self-hosting** | `seed/` (Go) is the historical bootstrapper, archived at `archive/seed/` (D-0009); `compiler/` is all Serica | Serica lexer 99.85% coverage over 71 positive cases, 98.73% self-parse, section sequences 100%, AST tree 74/74 (D-0004/D-0005) |
 
 ---
 
-## 三、核心功能
+## 3. Core Features
 
-### 3.1 CLI 命令
+### 3.1 CLI commands
 
-| 命令 | 状态 | 触发 → 结果 |
+| Command | Status | Trigger → result |
 |---|---|---|
-| `serica lex <file>` | ✅ | 读 `.serica` → 输出 token 流 |
-| `serica check <file>` | ✅ | 词法 + 语法 + 名字 + 类型 → 报错或通过 |
-| `serica test <dir> --layer <层>` | ✅ | 按 `cases.json` 分层执行 → 通过/失败/跳过统计 |
-| `serica gate` | ✅ | 六项门禁（build / vet / test / consistency / version / nowords）→ 全绿或非 0 退出 |
-| `serica version --check` | ✅ | 校验 `VERSION` 与代码内常量一致 |
-| `serica ir <file>` | ✅ | 打印降级后的 `.sir` 文本 |
-| `serica build <file> --target go` | ✅ | 生成 Go 源码，或直接产出可执行文件 |
-| `serica build <file> --target llvm-ir` | ✅ | 生成 LLVM IR 文本，调 `llc` + 链接器产出可执行文件 |
-| `serica build --target c / rust` | ✅ | 生成源码并调用下游工具链产出可执行文件 |
-| `serica run <file>` | ✅ | 编译并运行，示例输出与 `.expected` 一致 |
-| `serica fmt <file>` | ✅ | 格式化（§1.2.1），`--check` 核对模式 |
-| `serica doc <file>` | ✅ | Markdown 文档生成（`archive/seed/docgen`） |
-| `serica pack` | ✅ | `.spkg` 打包（`--检查` / `--解包`） |
-| `serica lsp` | ✅ | stdio JSON-RPC，五层诊断 |
+| `serica lex <file>` | ✅ | Reads `.serica` → prints token stream |
+| `serica check <file>` | ✅ | Lex + parse + names + types → reports errors or passes |
+| `serica test <dir> --layer <layer>` | ✅ | Runs layer by layer per `cases.json` → pass/fail/skip counts |
+| `serica gate` | ✅ | Six gates (build / vet / test / consistency / version / nowords) → green or non-zero exit |
+| `serica version --check` | ✅ | Verifies `VERSION` matches the in-code constant |
+| `serica ir <file>` | ✅ | Prints the lowered `.sir` text |
+| `serica build <file> --target go` | ✅ | Generates Go source or directly produces an executable |
+| `serica build <file> --target llvm-ir` | ✅ | Generates LLVM IR text, then runs `llc` + linker to produce an executable |
+| `serica build --target c / rust` | ✅ | Generates source and invokes downstream toolchains to produce an executable |
+| `serica run <file>` | ✅ | Compiles and runs; output matches `.expected` |
+| `serica fmt <file>` | ✅ | Formatting (§1.2.1), `--check` verify mode |
+| `serica doc <file>` | ✅ | Markdown documentation generation (`archive/seed/docgen`) |
+| `serica pack` | ✅ | `.spkg` packaging (`--检查` / `--解包`) |
+| `serica lsp` | ✅ | stdio JSON-RPC, five-layer diagnostics |
 
-### 3.2 词法分析
+### 3.2 Lexing
 
-- **两段分词**：先匹配内置名表，再匹配 115 条目词表，均未命中才并入标识符缓冲。
-- **硬性报错**：半角空格、行首缩进、13 类以外的半角符号（`, : ; ( ) [ ] { } " ' ! ? = + - * / < > & | # @ $ % ^ ~ \``）一律判错。
-- **全角小数点**：`3.14` 与 `3．14` 等价，格式化器统一输出全角。
-- **文本转义**：`「」` 是文本字面量；需含 `」` 时用 `『』`；需含 `』` 时用 `字符【12303】` 拼接。
-- **注释**：`（）`，不参与求值，内部不允许出现 `）`。
+- **Two-stage tokenisation**: first match the builtin-name table, then the 115-entry vocabulary; only when neither matches does input go into the identifier buffer.
+- **Hard errors**: half-width spaces, leading indentation, and half-width symbols outside the 13 classes (`, : ; ( ) [ ] { } " ' ! ? = + - * / < > & | # @ $ % ^ ~ \``) are all errors.
+- **Full-width decimal point**: `3.14` and `3．14` are equivalent; the formatter emits the full-width form.
+- **Text escapes**: `「」` is a text literal; to include `」` use `『』`; to include `』` splice with `字符【12303】`.
+- **Comments**: `（）`, not evaluated, and `）` may not appear inside.
 
-### 3.3 语法分析
+### 3.3 Parsing
 
-- **27 段标签**（首行 `《篇名》` 与其余 27 个裸词标签不同形）。
-- **三类段**：普通段、容器段（`段结束。` 收）、汇编段（原样输出，不做词法检查）。
-- **嵌套 ≤3 层容器段**，超过必须抽函数。
-- **16 种句式**全实现。
-- **五级优先级表达式**。
+- **27 section labels** (the leading `《篇名》` is a different form from the other 27 bare-word labels).
+- **Three section kinds**: ordinary, container (`段结束。` closes), assembly (emitted verbatim, no lexical check).
+- **Container nesting ≤ 3 levels**; deeper nesting must be extracted into a function.
+- **All 16 statement forms** implemented.
+- **Five-level precedence** for expressions.
 
-### 3.4 一致性套件
+### 3.4 Consistency suite
 
 ```bash
 ./serica test tests/一致性/ --layer 语法
 ```
 
-按 `词法 → 语法 → 名字 → 类型 → 语义` 分层执行。**未开层跳过并计「跳过」，0 条执行不算通过**——防止「没测=通过」的假绿。
+Runs by layer: `词法 → 语法 → 名字 → 类型 → 语义`. **Unopened layers are skipped and counted as skipped; zero executed does not count as pass** — this prevents "untested = passing" false greens.
 
-### 3.5 门禁
+### 3.5 Gates
 
 ```bash
 ./serica gate
 ```
 
-六项：`build` / `vet` / `test` / `consistency` / `version` / `nowords`。`nowords` 检查代码里没有出现词表之外的「私造词」。
+Six items: `build` / `vet` / `test` / `consistency` / `version` / `nowords`. `nowords` checks that the code contains no invented words outside the vocabulary.
 
-### 3.6 `.sir` 格式
+### 3.6 `.sir` format
 
-纯文本 S-表达式，类似 Lisp / WebAssembly 文本格式。
+Plain-text S-expressions, similar to Lisp / WebAssembly text format.
 
 ```text
 (module serica-v1
@@ -221,241 +221,241 @@
       (return tmp))))
 ```
 
-**规定**：ASCII 括号 `(` `)`、`;;` 注释、缩进 2 空格仅影响可读性、UTF-8、**名字用 ASCII 拼音**（`甲` → `jia`）。`.serica` 给人读用中文，`.sir` 给机器读用 ASCII。
+**Rules**: ASCII parentheses `(` `)`, `;;` comments, 2-space indentation for readability only, UTF-8, **names in ASCII pinyin** (`甲` → `jia`). `.serica` is for humans in Chinese; `.sir` is for machines in ASCII.
 
-### 3.7 双 profile
+### 3.7 Two profiles
 
-| Profile | 可用 | 不可用 | 用途 |
+| Profile | Available | Unavailable | Use |
 |---|---|---|---|
-| `serica-std` | GC、标准库、线程、网络、文件 | — | 应用与中间件 |
-| `serica-bare` | `unsafe`、内联汇编、裸指针、`repr(C)`、`volatile`、无 GC | 线程、网络、标准库（除核心类型） | OS 内核、裸机 |
+| `serica-std` | GC, standard library, threads, networking, files | — | Applications and middleware |
+| `serica-bare` | `unsafe`, inline assembly, raw pointers, `repr(C)`, `volatile`, no GC | Threads, networking, standard library (except core types) | OS kernels, bare metal |
 
-同仓库、同语法、同类型系统，区别只在「哪些特性可用 + 运行时是什么」。
-
----
-
-## 四、核心特性
-
-### 4.1 标点参与语法，不只是关键字翻译
-
-- **价值**：中文编程若只换关键字，本质仍是英文语言。标点进入语法层才算真中文。
-- **实现方式**：13 类符号各有唯一职责（`archive/seed/lex/token.go` 的 262 行定义）；词法层强制半角符号报错、全角小数点归一（`archive/seed/lex/lexer.go`，904 行）。
-- **差异化**：`（）` 已占用为注释，因此**不用括号做表达式分组**，改用「复合表达式必须拆句」。代价是写不出 `（甲加上乙）乘以丙`，收益是零歧义、零符号膨胀。
-- **证据**：`./serica lex tests/示例/加法.serica` 输出 token 流；60 条反例中半角与缩进类全部命中。
-
-### 4.2 三层 IR，每层可独立验证
-
-- **价值**：「转换后的 Rust 程序算错了」这类问题，单层 IR 无法判断是理解错还是发射错。
-- **实现方式**：L1 源语言 AST / L2 Serica AST（`.sir`）/ L3 目标语言 AST，逐层打印可回读（规格 §2.2）。
-- **差异化**：多数多目标编译器只有一层 IR，出错只能整体调试。这里每层都能 diff。
-- **证据**：`tests/一致性/cases.json` 按层组织，`--layer` 参数按层执行。
-
-### 4.3 词表封版 115 条目
-
-- **价值**：语言设计最容易失控的地方是「想到一个词加一个词」，永远收敛不了。
-- **实现方式**：词表写死在规格 §1.3，115 条目（28+15+6+16+6+8+4+3+7+12+10）逐组相加；去重后 **113 唯一词形**（2 处同形异位；手册原文写 112 是笔误，见 R-SER-80 / `docs/manual-gaps.md`）。新能力走内置名表（§1.21，开放增长不需签字）或已有 16 句式。
-- **差异化**：计数口径写死——说「词表规模」用 115，说「要背多少个词」用 113。避免漂移。
-- **证据**：`./serica gate` 的 `nowords` 项；规格 §1.20 词表覆盖自检（规格正文不在仓库内）。
-
-### 4.4 诊断给码位列
-
-- **价值**：全角标点在终端里占两列，报错列号按显示宽度算会偏移，指向错误位置。
-- **实现方式**：`archive/seed/diag`（343 行）同时输出码位列与显示列。
-- **差异化**：多数编译器只给显示列或只给字节偏移。
-- **证据**：`archive/seed/diag/diag_test.go` 单测覆盖。
-
-### 4.5 136 条反例进可执行套件
-
-- **价值**：规格里的「这是错的」如果只是文字，实现者会各自理解。
-- **实现方式**：反例落成 `tests/一致性/反例/` 下的实际文件，`cases.json` 记录 `expect` 与 `layer`。
-- **差异化**：规格与测试绑定，改了规格不改测试就会红。
-- **证据**：`serica test tests/一致性` → `条目 239（词法 17，语法 142，名字 16，类型 41，语义 21）`，**通过 239 / 运行 239（跳过 0，失败 0）**（2026-12-18 实测）。
-
-### 4.6 发射到现成后端，语义全在自己手里
-
-- **价值**：自研三个机器码后端加三种产物格式是团队数年的工作量，走不完。
-- **实现方式**：Serica 自己把 AST 变 LLVM IR 文本，再调 `llc` 变机器码。区别在于——**语义、类型、优化决策全在 Serica 里，LLVM 只负责指令选择与寄存器分配**。
-- **差异化**：这不是「让 gcc 编译我们的语言」，是「用现成后端做指令选择」。红线第 3 条（不许 `cc` 编译 Serica 源码）仍然有效。
-- **证据**：规格 §0.2 明确列出与旧方向（v2 自研十后端）的差异与理由。
+Same repository, same syntax, same type system; the only difference is which features are available and what the runtime is.
 
 ---
 
-## 五、设计细节与工程取舍
+## 4. Core Characteristics
 
-### 5.1 为什么把「不依赖 LLVM」从红线降级
+### 4.1 Punctuation in the grammar, not just translated keywords
 
-- **场景**：v2 手册把「不依赖 LLVM、不经过 C」定成红线。
-- **处理方式**：v3 取消这两条红线，改为「发射到 LLVM IR / 目标语言源码」。
-- **原因**：自研 x86_64 / arm64 / WASM 三个后端是数万行汇编级代码，加上 ELF / Mach-O / PE 三种产物格式，是团队数年工作量。守着这条红线，项目会永远停在「只有词法分析」——事实上 v2 就停在那里。
+- **Value**: replacing only keywords leaves the language fundamentally English. Punctuation entering the grammar layer is what makes it truly Chinese.
+- **Implementation**: 13 symbol classes each with exactly one duty (`archive/seed/lex/token.go`, 262 lines); the lexer hard-errors on half-width symbols and normalises the full-width decimal point (`archive/seed/lex/lexer.go`, 904 lines).
+- **Differentiator**: `（）` is taken by comments, so **parentheses are not expression grouping**; compound expressions must be split into statements. The cost is not being able to write `（甲加上乙）乘以丙`; the gain is zero ambiguity and zero symbol bloat.
+- **Evidence**: `./serica lex tests/示例/加法.serica` prints the token stream; all 60 negative cases covering half-width symbols and indentation hit.
 
-### 5.2 为什么 `.sir` 是文本而不是二进制
+### 4.2 Three-layer IR, each layer independently verifiable
 
-- **场景**：中间表示可以是二进制（快）或文本（可读）。
-- **处理方式**：纯文本 S-表达式。
-- **原因**：人类可读 → 出问题能看；diff 友好 → 版本对比有意义；好调试 → 不用写 dump 工具；Taycho-OS 只读这种格式 → 两边解耦，OS 侧不用链接 Serica 的库。**代价**是解析与生成慢一些，可接受——编译不是热路径。
+- **Value**: for problems like "the converted Rust program computes the wrong result", a single-layer IR cannot say whether understanding or emission went wrong.
+- **Implementation**: L1 source-language AST / L2 Serica AST (`.sir`) / L3 target-language AST, each printable and readable back (spec §2.2).
+- **Differentiator**: most multi-target compilers have one IR layer and can only be debugged end to end. Here every layer can be diffed.
+- **Evidence**: `tests/一致性/cases.json` is organised by layer; `--layer` runs a single layer.
 
-### 5.3 为什么 `.sir` 里的名字用 ASCII
+### 4.3 Vocabulary frozen at 115 entries
 
-- **场景**：`.serica` 用中文标识符，`.sir` 要不要也用中文？
-- **处理方式**：`.sir` 用拼音（`甲` → `jia`），由 Serica 自己的拼音表决定，不依赖外部库。
-- **原因**：`.sir` 要给 Taycho-OS 和发射器读，ASCII 处理更简单，避免不同工具链的编码差异。`.serica` 是给人写的，中文是它的意义所在。
+- **Value**: the easiest way for a language design to run out of control is "one more word per idea", never converging.
+- **Implementation**: the vocabulary is fixed in spec §1.3: 115 entries (28+15+6+16+6+8+4+3+7+12+10 summed per group); after deduplication **113 unique word forms** (2 homographs at different positions; the manual's 112 was a typo, see R-SER-80 / `docs/manual-gaps.md`). New capabilities go through the builtin-name table (§1.21, open growth without sign-off) or the 16 existing statement forms.
+- **Differentiator**: counting conventions are fixed — "vocabulary size" uses 115, "how many words to memorise" uses 113 — so numbers do not drift.
+- **Evidence**: the `nowords` item in `./serica gate`; the vocabulary coverage self-check in `spec/SERICA_LANG_SPEC.md` §1.20.
 
-### 5.4 为什么 `（）` 不能兼职表达式括号
+### 4.4 Diagnostics report code-point columns
 
-- **场景**：注释与分组都用圆括号，能不能共用一个符号？
-- **处理方式**：`（）` 只做注释；复合表达式必须拆句（§1.9.6）。
-- **原因**：注释与分组同符号会让「这是注释还是表达式」无法在词法层判定。收益是零歧义、零符号膨胀；代价是写不出嵌套括号表达式。
+- **Value**: full-width punctuation occupies two terminal columns; columns computed by display width point at the wrong position.
+- **Implementation**: `archive/seed/diag` (343 lines) prints both code-point and display columns.
+- **Differentiator**: most compilers give only display columns or only byte offsets.
+- **Evidence**: unit tests in `archive/seed/diag/diag_test.go`.
 
-### 5.5 为什么注释里不许出现 `）`
+### 4.5 136 negative cases as an executable suite
 
-- **场景**：注释内提到代码可能带右括号。
-- **处理方式**：不允许。注释里不写右括号，用两句注释。
-- **原因**：`（）` 是配对符号，允许嵌套会让词法层需要跟踪深度；禁掉之后词法扫描遇到 `）` 即结束，O(1) 判定。
+- **Value**: "this is wrong" in a specification is just prose, and implementers interpret it differently.
+- **Implementation**: negative cases are real files under `tests/一致性/反例/`; `cases.json` records `expect` and `layer`.
+- **Differentiator**: spec and tests are bound together; changing the spec without the tests turns the suite red.
+- **Evidence**: `serica test tests/一致性` → `条目 239（词法 17，语法 142，名字 16，类型 41，语义 21）`, **通过 239 / 运行 239（跳过 0，失败 0）** (measured 2026-12-18).
 
-### 5.6 为什么优化只保留 3 个
+### 4.6 Emit to existing backends, keep semantics in-house
 
-- **场景**：v2 有 9 个优化 pass（含循环优化、SSA 构造、寄存器分配前的准备）。
-- **处理方式**：只保留常量折叠、死代码消除、内联三个，在 `.sir` 层做；其余交给 `rustc -O` / `llc -O2`。
-- **原因**：v2 的九个 pass 是为自研后端准备的。现在后端是现成编译器，它自带全套优化。**语义优化需要知道 Serica 的类型与所有权，只有 Serica 能做；指令级优化需要知道目标架构，只有后端能做。** 硬在 Serica 里做指令级优化等于重写 LLVM。
-
-### 5.7 为什么 LLVM IR 是第一个发射器
-
-- **场景**：四个发射器（LLVM IR / Rust / C / Go），先写哪个？
-- **处理方式**：LLVM IR 先（M4），Rust 第二（M5），C 第三，Go 第四。
-- **原因**：LLVM IR 是中间表示，语义最接近 `.sir`，映射最直接（不用考虑目标语言的所有权/GC）；一个 LLVM 后端覆盖 x86_64 / arm64 / wasm 全部架构；生成的 `.ll` 是文本，可读可 diff。Rust 第二是因为它有所有权，与 Serica 的借用标注语义最接近。C 语义差距最大（无 GC、无协程、无 Result），要模拟。Go 的泛型是字典传递，没有单态化，映射时要处理。
-
-### 5.8 为什么不提供「Python 的 list 语义」
-
-- **场景**：从 Python 转过来的用户希望 `列表` 行为和 Python `list` 一致。
-- **处理方式**：明确不做（边界第 2 条）。
-- **原因**：做兼容层会让范围无限膨胀，且永远做不完。**转换是改写不是兼容。**
-
-### 5.9 未开层跳过要计「跳过」而不是「通过」
-
-- **场景**：`test --layer 名字` 时名字层还没实现。
-- **处理方式**：跳过条目计入「跳过」统计；**0 条执行不算通过**。
-- **原因**：否则「没实现」会被报告成「全绿」，这是最危险的假信号。
-
-### 5.10 一致性套件总数按实测更正而不是按声明
-
-- **场景**：`cases.json` 原声明 `total: 120`，当时实测 122 条（词法 12 / 语法 75 / 名字 10 / 类型 16 / 语义 9），其后逐轮补条目，现为 239 条。
-- **处理方式**：把 `total` 改成实测值，并在 `note` 里写清原委，同时记入 [ERRORS.md](./ERRORS.md)。
-- **原因**：声明数字与实测不一致时，改声明还是改实测？——改声明并留痕。虚高的数字会让「覆盖率」失真。
-
-### 5.11 反例 `err-029` 挂起而不是硬改
-
-- **场景**：规格 §1.4.5 未要求注释以句号收尾，但 §1.19 第 29 条要求；同时正例 `全词.serica` 第 41、44 行的注释没有句号，且该正例必须通过。
-- **处理方式**：标记暂挂，不改规格也不改测试。
-- **原因**：规格已冻结，改它需要走决策记录并人签字。硬改一处会让两处都不再可信。当前执行输出为「挂起 err-029」，并单独计为 1 条，不混入失败数。
-
-### 5.12 为什么 Go 种子永久保留
-
-- **场景**：自举完成后，Go 写的种子编译器还有用吗？
-- **处理方式**：永久保留作引导器（S-01）。
-- **原因**：自举链需要一个起点。删掉种子编译器，从零重建时就没有可信的 bootstrap 路径。`THIRD-PARTY.md` 里也写明了「自举完成后种子编译器删除」的旧表述已由 S-01 修正。
+- **Value**: three self-built machine-code backends and three object formats are years of team work that never gets finished.
+- **Implementation**: Serica itself turns the AST into LLVM IR text and then invokes `llc` for machine code. The difference: **semantics, types and optimisation decisions all live in Serica; LLVM only does instruction selection and register allocation**.
+- **Differentiator**: this is not "let gcc compile our language", it is "use an existing backend for instruction selection". Red line #3 (no `cc` on Serica source) remains in force.
+- **Evidence**: spec §0.2 lists the difference from the old direction (v2's ten self-built backends) and the rationale.
 
 ---
 
-## 六、技术栈与依赖清单
+## 5. Design Details and Engineering Trade-offs
 
-### 6.1 运行时
+### 5.1 Why "no LLVM dependency" was demoted from a red line
 
-| 项 | 值 |
+- **Situation**: the v2 manual made "no LLVM dependency, no C in between" a red line.
+- **Decision**: v3 drops both, replaced by "emit to LLVM IR / target-language source".
+- **Reason**: self-built x86_64 / arm64 / WASM backends plus ELF / Mach-O / PE formats are years of work. Keeping the red line would leave the project forever at "lexer only" — which is in fact where v2 stopped.
+
+### 5.2 Why `.sir` is text, not binary
+
+- **Situation**: an IR can be binary (fast) or text (readable).
+- **Decision**: plain-text S-expressions.
+- **Reason**: readable → inspectable when things go wrong; diff-friendly → version comparison is meaningful; debuggable → no dump tool needed; Taycho-OS reads only this format → the two sides decouple and the OS need not link Serica libraries. **The cost** is slower parsing and generation, acceptable because compilation is not a hot path.
+
+### 5.3 Why `.sir` names are ASCII
+
+- **Situation**: `.serica` uses Chinese identifiers; should `.sir` use Chinese too?
+- **Decision**: `.sir` uses pinyin (`甲` → `jia`), decided by Serica's own pinyin table, with no external library dependency.
+- **Reason**: `.sir` is read by Taycho-OS and emitters; ASCII is simpler to process and avoids encoding differences across toolchains. `.serica` is written by humans, and Chinese is the point.
+
+### 5.4 Why `（）` cannot double as expression parentheses
+
+- **Situation**: could comments and grouping share round parentheses?
+- **Decision**: `（）` is comments only; compound expressions must be split (§1.9.6).
+- **Reason**: sharing one symbol for comments and grouping makes "comment or expression?" undecidable at the lexer level. The gains are zero ambiguity and zero symbol bloat; the cost is not being able to write nested parenthesised expressions.
+
+### 5.5 Why comments may not contain `）`
+
+- **Situation**: a comment may mention code containing a right parenthesis.
+- **Decision**: not allowed. Two comment sentences instead.
+- **Reason**: `（）` is a paired symbol; allowing nesting would require the lexer to track depth. Forbidding it lets the scanner stop at `）` in O(1).
+
+### 5.6 Why only three optimisation passes remain
+
+- **Situation**: v2 had nine optimisation passes (loop optimisation, SSA construction, register-allocation preparation).
+- **Decision**: keep only constant folding, dead-code elimination and inlining, done at the `.sir` layer; the rest is left to `rustc -O` / `llc -O2`.
+- **Reason**: v2's nine passes were for a self-built backend. With existing compilers as backends, they bring a full optimiser. **Semantic optimisation needs Serica's types and ownership, which only Serica has; instruction-level optimisation needs the target architecture, which only the backend has.** Doing instruction-level optimisation in Serica would mean rewriting LLVM.
+
+### 5.7 Why LLVM IR is the first emitter
+
+- **Situation**: LLVM IR / Rust / C / Go — which emitter first?
+- **Decision**: LLVM IR first (M4), Rust second (M5), C third, Go fourth.
+- **Reason**: LLVM IR is an intermediate representation whose semantics are closest to `.sir`, so mapping is most direct (no target ownership/GC to consider); one LLVM backend covers x86_64 / arm64 / wasm; the generated `.ll` is text, readable and diffable. Rust is second because its ownership is closest to Serica's borrow annotations. C has the biggest semantic gap (no GC, no coroutines, no Result) and must be simulated. Go's generics use dictionary passing rather than monomorphisation, which must be handled in mapping.
+
+### 5.8 Why "Python list semantics" are not provided
+
+- **Situation**: users coming from Python expect `列表` to behave like Python `list`.
+- **Decision**: explicitly not provided (boundary #2).
+- **Reason**: a compatibility layer expands scope without bound and is never finished. **Conversion is rewriting, not compatibility.**
+
+### 5.9 Unopened layers count as skipped, never as passing
+
+- **Situation**: when running `test --layer 名字`, the names layer is not implemented yet.
+- **Decision**: skipped items count towards "skipped"; **zero executed does not count as passing**.
+- **Reason**: otherwise "not implemented" is reported as "all green", the most dangerous false signal.
+
+### 5.10 Suite totals are corrected to measured values, not declarations
+
+- **Situation**: `cases.json` declared `total: 120`, but 122 items actually existed (lex 12 / parse 75 / names 10 / types 16 / semantics 9); items were added in later rounds and the suite now has 239.
+- **Decision**: change `total` to the measured value, note why in `note`, and record it in [ERRORS.md](./ERRORS.md).
+- **Reason**: when declaration and measurement disagree, change the declaration and leave a trace. Inflated numbers distort coverage.
+
+### 5.11 Why negative case `err-029` is suspended rather than forced
+
+- **Situation**: spec §1.4.5 does not require comments to end with a full stop, but §1.19 item 29 does; positive case `全词.serica` comments on lines 41 and 44 lack a full stop and must pass.
+- **Decision**: mark as suspended; change neither spec nor test.
+- **Reason**: the spec is frozen and changing it needs a decision record and human sign-off. Forcing one side makes both untrustworthy. Current output shows "挂起 err-029", counted separately as 1 item, not mixed into failures.
+
+### 5.12 Why the Go seed is kept permanently
+
+- **Situation**: after self-hosting, is the Go seed compiler still useful?
+- **Decision**: keep it permanently as the bootstrapper (S-01).
+- **Reason**: a self-hosting chain needs a starting point. Deleting the seed leaves no trustworthy bootstrap path when rebuilding from scratch. `THIRD-PARTY.md` notes that the old "delete the seed after self-hosting" wording was corrected by S-01.
+
+---
+
+## 6. Tech Stack and Dependencies
+
+### 6.1 Runtime
+
+| Item | Value |
 |---|---|
-| 实现语言 | Go（种子编译器） |
-| Go 版本 | `1.27.4`（`go.mod`） |
-| 外部运行时依赖 | **无** |
-| 链接依赖 | 操作系统自带链接器（`ld` / `ld64` / `lld`） |
+| Implementation language | Go (seed compiler) |
+| Go version | `1.27.4` (`go.mod`) |
+| External runtime dependencies | **None** |
+| Link dependencies | OS-provided linker (`ld` / `ld64` / `lld`) |
 
-### 6.2 构建期工具链
+### 6.2 Build-time toolchain
 
-| 工具 | 版本约束 | 随项目分发 | 许可 |
+| Tool | Version constraint | Shipped with project | Licence |
 |---|---|---|---|
-| Go 工具链 | ≥1.23（`go.mod` 锁 1.27.4） | 否 | BSD-3-Clause |
-| `llc`（LLVM） | 待定（M4 引入） | 否 | Apache-2.0 with LLVM exceptions |
-| `rustc` | 待定（M5 引入） | 否 | MIT / Apache-2.0 |
-| `cc` | 待定（M5 引入） | 否 | 系统自带 |
-| `go build` | 同 Go 工具链 | 否 | BSD-3-Clause |
+| Go toolchain | ≥1.23 (`go.mod` pins 1.27.4) | No | BSD-3-Clause |
+| `llc` (LLVM) | TBD (introduced in M4) | No | Apache-2.0 with LLVM exceptions |
+| `rustc` | TBD (introduced in M5) | No | MIT / Apache-2.0 |
+| `cc` | TBD (introduced in M5) | No | System-provided |
+| `go build` | Same Go toolchain | No | BSD-3-Clause |
 
-**注意**：`llc` / `rustc` / `cc` 是**目标编译器**，只在第⑧层使用，不参与 Serica 自身的语义分析。红线第 3 条禁止的是「把 `.serica` 源码喂给 `cc`」——那是让外部编译器理解 Serica，与「用 `llc` 做指令选择」是两件事。
+**Note**: `llc` / `rustc` / `cc` are **target compilers**, used only at layer ⑧ and never involved in Serica's own semantic analysis. What red line #3 forbids is "feeding `.serica` source to `cc`" — making an external compiler understand Serica — which is different from "using `llc` for instruction selection".
 
-### 6.3 依赖明细
+### 6.3 Dependency details
 
-见 [THIRD-PARTY.md](./THIRD-PARTY.md)。第三方源代码依赖为零：编译器、运行时、标准库与工具链均为自研。下游工具链（`go` / `cc` / `rustc` / `llc`）由使用者自备，不随本项目分发。
+See [THIRD-PARTY.md](./THIRD-PARTY.md). Third-party source dependencies are zero: compiler, runtime, standard library and toolchain are all self-developed. Downstream toolchains (`go` / `cc` / `rustc` / `llc`) are supplied by the user and not distributed with this project.
 
-### 6.4 许可
+### 6.4 Licence
 
-**单一 MIT**，全文见 [LICENSE](./LICENSE)。全部源码、规格、测试与脚本统一适用，不按目录区分，不存在第二套许可。
+**Single MIT**, full text in [LICENSE](./LICENSE). Applies uniformly to all source, specifications, tests and scripts, with no per-directory split and no second licence.
 
-| 内容 | 路径 | 许可 |
+| Content | Path | Licence |
 |---|---|---|
-| 编译器实现 | `archive/seed/`（Go 种子）、`compiler/`（自研链）、`std/` | MIT |
-| 语言规格与文档 | `spec/`、`docs/`、`README*.md` | MIT |
-| 测试用例 | `tests/` | MIT |
-| 构建与工具脚本 | `tools/`、`Makefile` | MIT |
+| Compiler implementation | `archive/seed/` (Go seed), `compiler/` (self-built chain), `std/` | MIT |
+| Language specification and docs | `spec/`, `docs/`, `README*.md` | MIT |
+| Test cases | `tests/` | MIT |
+| Build and tool scripts | `tools/`, `Makefile` | MIT |
 
-第三方工具链与名称归属见 [THIRD-PARTY.md](./THIRD-PARTY.md)。
+Third-party toolchains and name attribution are in [THIRD-PARTY.md](./THIRD-PARTY.md).
 
 ---
 
-## 七、安装与部署
+## 7. Installation and Deployment
 
-### 7.1 环境要求
+### 7.1 Requirements
 
-- Go ≥1.23（实测 1.27.4）
-- 无其他依赖
+- Go ≥1.23 (measured with 1.27.4)
+- No other dependencies
 
-### 7.2 安装
+### 7.2 Install
 
-**方式 A：从 GitHub Releases 下载预编译二进制（推荐）**
+**Option A: download a prebuilt binary from GitHub Releases (recommended)**
 
-`1.0.0` 之后的 tag（**纯数字三段号，如 `1.1.0`，不加 `v` 前缀**）会由 `.github/workflows/release.yml` 自动发布三个二进制：
-`serica-linux-amd64`、`serica-darwin-arm64`、`serica-windows-amd64.exe`。
-下载后放到 `PATH` 里即可。`1.0.0` 本身是手工发布的，没有附带二进制。
+Tags after `1.0.0` (**pure numeric three-part versions such as `1.1.0`, no `v` prefix**) are published automatically by `.github/workflows/release.yml` as three binaries:
+`serica-linux-amd64`, `serica-darwin-arm64`, `serica-windows-amd64.exe`.
+Download and put it on `PATH`. `1.0.0` itself was released manually without binaries.
 
-> 版本号规范：真源是 `VERSION`，tag 与它同号且**只写纯数字**（`1.0.0`，不写 `v1.0.0`）。`1.1.0` 起 tag 一律纯数字，`release.yml` 遇到 `v` 前缀直接失败。
+> Version rule: the source of truth is `VERSION`; tags match it and are **numeric only** (`1.0.0`, never `v1.0.0`). From `1.1.0` on, tags are always numeric; `release.yml` fails immediately on a `v` prefix.
 
-**方式 B：从源码构建**
+**Option B: build from source**
 
 ```bash
 git clone https://github.com/ntars/serica.git
-cd serica
-go build -o serica ./archive/seed/
+cd Serica
+go build -o serica ./seed/
 ```
 
-**入口是包 `archive/seed/` 而不是单文件 `archive/seed/main.go`** —— 同包还有 `consistency.go`、`gate.go`，只编单文件会漏掉这两个文件，`test` 和 `gate` 命令会缺失。
+**The entry point is the package `archive/seed/`, not the single file `archive/seed/main.go`** — the same package also contains `consistency.go` and `gate.go`; building only one file drops both, and the `test` and `gate` commands go missing.
 
-### 7.3 验证
+### 7.3 Verify
 
 ```bash
 ./serica gate
 ./serica version --check
 ```
 
-预期输出：`VERSION` 与代码内常量一致（`1.0.0`）；`gate` 全部通过。
+Expected: `VERSION` matches the in-code constant (`1.0.0`); `gate` passes fully.
 
-### 7.4 升级
+### 7.4 Upgrade
 
 ```bash
 git pull
-go build -o serica ./archive/seed/
+go build -o serica ./seed/
 ```
 
-版本兼容承诺见 `CHANGELOG.md`；当前 `1.0.0`（已发布）。
+See `CHANGELOG.md` for the version compatibility promise; currently `1.0.0` (released).
 
-### 7.5 卸载
+### 7.5 Uninstall
 
-删除目录。`serica` 是单文件二进制，无系统级安装。
+Delete the directory. `serica` is a single binary with no system-level installation.
 
-### 7.6 容器化
+### 7.6 Containerisation
 
-无官方镜像。构建需 Go 工具链：
+No official image. Building requires the Go toolchain:
 
 ```dockerfile
 FROM golang:1.27 AS build
 WORKDIR /src
 COPY . .
-RUN go build -o /serica ./archive/seed/
+RUN go build -o /serica ./seed/
 FROM scratch
 COPY --from=build /serica /serica
 ENTRYPOINT ["/serica"]
@@ -463,499 +463,499 @@ ENTRYPOINT ["/serica"]
 
 ---
 
-## 八、快速开始
+## 8. Quick Start
 
 ```bash
 git clone https://github.com/ntars/serica.git
-cd serica
-go build -o serica ./archive/seed/
+cd Serica
+go build -o serica ./seed/
 ```
 
 ```bash
-# 1. 词法分析
+# 1. Lex
 ./serica lex tests/示例/加法.serica
-# 预期：token 流，每行一个 token，含类型与码位列
+# Expected: token stream, one token per line, with type and code-point column
 
-# 2. 词法 + 语法检查
+# 2. Lex + parse check
 ./serica check tests/示例/加法.serica
-# 预期：无输出（通过）；有错则输出 E4xxx 错误码与位置
+# Expected: no output (pass); otherwise an E4xxx error code with position
 
-# 3. 跑语法层一致性套件
+# 3. Run the syntax-layer consistency suite
 ./serica test tests/一致性/ --layer 语法
-# 预期：通过 142 / 运行 142（跳过 97，失败 0）；语法层 142/142
+# Expected: 通过 142 / 运行 142（跳过 97，失败 0）；语法层 142/142
 
-# 4. 全量门禁
+# 4. Full gate
 ./serica gate
-# 当前：ALL PASS（build / vet / test / consistency / version / nowords）
+# Current: ALL PASS (build / vet / test / consistency / version / nowords)
 ```
 
-**看一个会失败的例子**：
+**A failing example**:
 
 ```bash
 ./serica check tests/一致性/反例/lex-半角逗号.serica
-# 预期：报 E4001 类错误，指出半角符号的位置
+# Expected: an E4001-class error pointing at the half-width symbol's position
 ```
 
-**看已实现的命令怎么用**：
+**Using the implemented commands**:
 
 ```bash
 ./serica build tests/示例/加法.serica --target go -o /tmp/add.go
-# 预期：已生成 Go 源码（或直接产出可执行文件）
+# Expected: Go source generated (or an executable produced directly)
 
 ./serica build tests/示例/加法.serica --target c
-# 预期：调用 cc 产出可执行文件（当前 gate 中 Python 前端两例仍失败）
+# Expected: invokes cc to produce an executable (two Python-frontend cases in the gate still fail)
 ```
 
 ---
 
-## 九、配置说明
+## 9. Configuration
 
-Serica 无配置文件、无环境变量。行为由命令行参数决定。
+Serica has no configuration files and no environment variables. Behaviour is determined by command-line arguments.
 
-| 参数 | 类型 | 默认值 | 必填 | 取值 | 作用 | 示例 |
+| Argument | Type | Default | Required | Values | Purpose | Example |
 |---|---|---|---|---|---|---|
-| `<file>` | 位置参数 | — | 是（除 `gate` / `version`） | 文件路径 | 输入 `.serica` 源码 | `tests/示例/加法.serica` |
-| `<dir>` | 位置参数 | — | `test` 必填 | 目录路径 | 一致性套件目录 | `tests/一致性/` |
-| `--layer` | 选项 | 全部层 | 否 | `词法` / `语法` / `名字` / `类型` / `语义` | 只跑指定层 | `--layer 语法` |
-| `--check` | 选项 | 关 | 否 | 无值 | `version` 子命令：校验一致性 | `serica version --check` |
-| `VERSION` | 文件 | `1.0.0` | 是 | 语义化版本 | 版本号，`version --check` 会比对代码内常量 | — |
+| `<file>` | positional | — | yes (except `gate` / `version`) | file path | input `.serica` source | `tests/示例/加法.serica` |
+| `<dir>` | positional | — | required for `test` | directory path | consistency suite directory | `tests/一致性/` |
+| `--layer` | option | all layers | no | `词法` / `语法` / `名字` / `类型` / `语义` | run only the specified layer | `--layer 语法` |
+| `--check` | option | off | no | none | `version` subcommand: verify consistency | `serica version --check` |
+| `VERSION` | file | `1.0.0` | yes | semantic version | version string; `version --check` compares against the in-code constant | — |
 
-**配置优先级**：无（不读环境变量与配置文件）。**热更新**：不适用（CLI 工具，每次执行重新读文件）。
+**Configuration precedence**: none (no environment variables or config files read). **Hot reload**: not applicable (CLI tool; files are read on each run).
 
 ---
 
-## 十、API 与模块说明
+## 10. API and Modules
 
-### 10.1 CLI 接口
+### 10.1 CLI interface
 
-| 命令 | 参数 | 返回 | 错误码 |
+| Command | Arguments | Returns | Error codes |
 |---|---|---|---|
-| `lex <file>` | 文件 | token 流（stdout） | 词法错误 → 非 0 退出 + `E4xxx` |
-| `check <file>` | 文件 | 空（成功） | 词法/语法错误 → 非 0 退出 + `E4xxx` |
-| `test <dir> --layer <层>` | 目录 + 层名 | 通过/失败/跳过统计 | 任一失败 → 非 0 退出 |
-| `gate` | 无 | 六项结果 | 任一项失败 → 非 0 退出 |
-| `version --check` | 无 | 版本一致性结果 | 不一致 → 非 0 退出 |
+| `lex <file>` | file | token stream (stdout) | lexical error → non-zero exit + `E4xxx` |
+| `check <file>` | file | empty (success) | lex/parse error → non-zero exit + `E4xxx` |
+| `test <dir> --layer <layer>` | directory + layer name | pass/fail/skip counts | any failure → non-zero exit |
+| `gate` | none | six-item result | any item failing → non-zero exit |
+| `version --check` | none | version consistency result | mismatch → non-zero exit |
 
-### 10.2 错误码
+### 10.2 Error codes
 
-| 段 | 范围 | 含义 |
+| Segment | Range | Meaning |
 |---|---|---|
-| `E1xxx` | 规格层 | 规格内部不一致 |
-| `E2xxx` | 门禁层 | 门禁失败 |
-| `E4xxx` | 类型层 | 类型错误。已知子码：`E4008`–`E4021`（含 v3.1 新增 7 个） |
-| `E5xxx` | 语义层 | 语义硬规则违反。已知：`E5011` |
+| `E1xxx` | specification layer | internal inconsistency in the specification |
+| `E2xxx` | gate layer | gate failure |
+| `E4xxx` | type layer | type error. Known subcodes: `E4008`–`E4021` (including 7 added in v3.1) |
+| `E5xxx` | semantic layer | semantic hard-rule violation. Known: `E5011` |
 
-完整错误码表见规格 §1.19 与 [ERRORS.md](./ERRORS.md)。
+Full error-code table in spec §1.19 and [ERRORS.md](./ERRORS.md).
 
-### 10.3 Go 包结构
+### 10.3 Go package layout
 
-| 包 | 文件 | 行数 | 职责 |
+| Package | File | Lines | Responsibility |
 |---|---|---:|---|
-| `archive/seed`（main） | `main.go` | 651 | CLI 入口与子命令分发 |
-| `archive/seed` | `consistency.go` | 300 | 一致性套件执行器 |
-| `archive/seed` | `gate.go` | 117 | 六项门禁 |
-| `archive/seed/ed/lex` | `lexer.go` | 904 | 词法分析 |
-| `archive/seed/ed/lex` | `token.go` | 262 | token 类型定义（13 类符号） |
-| `archive/seed/ed/parse` | `parser.go` | 1659 | 语法分析 |
-| `archive/seed/ed/parse` | `ast.go` | 578 | AST 定义 |
-| `archive/seed/diag` | `diag.go` | 97 | 诊断（码位列 + 显示列） |
-| **合计** | — | **4657** | — |
+| `seed` (main) | `main.go` | 651 | CLI entry and subcommand dispatch |
+| `seed` | `consistency.go` | 300 | consistency-suite runner |
+| `seed` | `gate.go` | 117 | six gates |
+| `archive/seed/lex` | `lexer.go` | 904 | lexer |
+| `archive/seed/lex` | `token.go` | 262 | token type definitions (13 symbol classes) |
+| `archive/seed/parse` | `parser.go` | 1659 | parser |
+| `archive/seed/parse` | `ast.go` | 578 | AST definitions |
+| `archive/seed/diag` | `diag.go` | 97 | diagnostics (code-point + display columns) |
+| **Total** | — | **4657** | — |
 
-### 10.4 限流与配额
+### 10.4 Rate limits and quotas
 
-**无**。本地 CLI 工具。
+**None.** Local CLI tool.
 
 ---
 
-## 十一、目录结构
+## 11. Directory Structure
 
 ```text
 serica/
-├── archive/seed/           Go 种子编译器（`make build` / `gate` 的入口）
-├── bootstrap/              自举引导（bootstrap-compiler、bootstrap.sh、serica-seed）
-├── compiler/               自研编译链（Serica 源码：lex / parse / names / check / mono / lower / emit / link / rt / pkg / smir / opt / drive / diag / acceptance / bootstrap）
-├── conformance/            一致性套件
-├── docs/                   设计、校勘、教程、发布与指标
-├── examples/               示例程序
-├── fuzz/                   模糊测试
-├── packaging/              各平台打包（Homebrew / APT / Scoop / Chocolatey / Docker）
-├── scripts/                构建与验收脚本
-├── spec/                   语言规格、决策与证明
-├── std/                    标准库（Serica）
-├── tests/                  测试用例
-├── tools/                  辅助工具
-├── VERSION                 当前版本 `1.0.0`
+├── archive/seed/           Go seed compiler (entry for `make build` / `gate`)
+├── bootstrap/              bootstrap chain (bootstrap-compiler, bootstrap.sh, serica-seed)
+├── compiler/               self-hosted compiler chain (Serica sources: lex / parse / names / check / mono / lower / emit / link / rt / pkg / smir / opt / drive / diag / acceptance / bootstrap)
+├── conformance/            conformance suite
+├── docs/                   design, textual criticism, tutorials, release and metrics
+├── examples/               example programs
+├── fuzz/                   fuzz tests
+├── packaging/              platform packaging (Homebrew / APT / Scoop / Chocolatey / Docker)
+├── scripts/                build and acceptance scripts
+├── spec/                   language specification, decisions and proofs
+├── std/                    standard library (Serica)
+├── tests/                  test suites
+├── tools/                  helper tools
+├── VERSION                 current version `1.0.0`
 ├── go.mod                  Go 1.27.4
 ├── Makefile
-├── LICENSE                 MIT 全文
-├── CHANGELOG.md            按 Keep a Changelog
-├── ERRORS.md               错误与更正留痕
+├── LICENSE                 full MIT text
+├── CHANGELOG.md            follows Keep a Changelog
+├── ERRORS.md               error and correction log
 ├── CONTRIBUTING.md
 ├── CODE_OF_CONDUCT.md
 ├── SECURITY.md
-└── THIRD-PARTY.md          第三方组件与商标声明
+└── THIRD-PARTY.md          third-party components and trademark notice
 ```
 
-| 层 | 职责 | 不含 |
+| Layer | Responsibility | Does not contain |
 |---|---|---|
-| `archive/seed/` | 可运行的 Go 种子编译器（引导器，永久保留） | 自举后的实现 |
-| `compiler/` | 自研编译链（Serica 编写，按层组织） | Go 种子实现 |
-| `spec/` | 语言规格、决策与证明 | 实现代码 |
-| `tests/` | 规格的可执行形式 | 性能测试 |
-| `docs/` | 架构决策、教程与设计说明 | 实现代码 |
-| `std/` | 标准库（纯 Serica） | 编译器实现 |
-| `bootstrap/` `packaging/` `scripts/` `tools/` | 自举、打包与验收工具 | — |
+| `archive/seed/` | runnable Go seed compiler (bootstrapper, kept permanently) | the self-hosted implementation |
+| `compiler/` | self-hosted compiler chain (written in Serica, layered) | the Go seed implementation |
+| `spec/` | language specification, decisions and proofs | implementation code |
+| `tests/` | the executable form of the specification | performance tests |
+| `docs/` | architecture decisions, tutorials and design notes | implementation code |
+| `std/` | standard library (pure Serica) | compiler implementation |
+| `bootstrap/` `packaging/` `scripts/` `tools/` | bootstrap, packaging and acceptance tooling | — |
 
 ---
 
-## 十二、性能表现
+## 12. Performance
 
-### 12.1 测试环境
+### 12.1 Test environment
 
-- 机器：本机 macOS（Apple Silicon）
-- Go：1.27.4
-- 对象：`tests/示例/加法.serica`（最小示例）与 `tests/一致性/` 全量（239 条目）
+- Machine: local macOS (Apple Silicon)
+- Go: 1.27.4
+- Subjects: `tests/示例/加法.serica` (smallest example) and the full `tests/一致性/` suite (239 items)
 
-### 12.2 测试方法
+### 12.2 Method
 
-Go 内置 `testing` 与 `time` 包；`serica gate` 内含计时。
+Go's built-in `testing` and `time` packages; `serica gate` contains timing.
 
-### 12.3 指标
+### 12.3 Metrics
 
-| 操作 | 规模 | 结果 |
+| Operation | Scale | Result |
 |---|---|---|
-| `go build -o serica ./archive/seed/` | 4657 行 | 冷编译约 1–2s（无外部依赖） |
-| `serica lex` 单文件 | 最小示例 | < 10ms |
-| `serica test tests/一致性` | 239 条目 | 秒级 |
-| `serica gate` | 六项 | 秒级 |
+| `go build -o serica ./seed/` | 4657 lines | ~1–2 s cold build (no external dependencies) |
+| `serica lex` single file | smallest example | < 10 ms |
+| `serica test tests/一致性` | 221 items | seconds |
+| `serica gate` | six items | seconds |
 
-**注**：本项目当前不走编译热路径（不产生 IR/机器码），性能不是瓶颈。表中数字为量级估计，非精确基准；精确数字需在各机器上复跑 `serica gate`。
+**Note**: the project is not on a compile-hot path at present (it produces no IR/machine code), so performance is not a bottleneck. The numbers above are order-of-magnitude estimates, not precise benchmarks; re-run `serica gate` on each machine for exact figures.
 
-### 12.4 瓶颈分析
+### 12.4 Bottlenecks
 
-1. **词法层两段分词**：每个 token 先匹内置名表再匹词表，最坏 O(名表大小 + 词表大小)。名表开放增长，是未来唯一可能变慢的地方。
-2. **文本 IR 的解析**：`.sir` 是文本，解析比二进制慢。规格已接受此代价（编译不是热路径）。
-3. **尚无后端**：所以没有代码生成的性能数据。
+1. **Two-stage tokenisation in the lexer**: each token matches the builtin-name table before the vocabulary, worst case O(builtin table + vocabulary). The builtin table grows openly and is the only thing likely to get slower.
+2. **Parsing the text IR**: `.sir` is text, slower to parse than binary. The specification accepts this cost (compilation is not a hot path).
+3. **No backend yet**: so there are no code-generation performance figures.
 
-### 12.5 调优建议
+### 12.5 Tuning advice
 
-| 症状 | 调法 |
+| Symptom | Adjustment |
 |---|---|
-| 大文件词法慢 | 检查名表是否被误扩展成数千条；名表应只放标准库函数名 |
-| `gate` 变慢 | 看 `consistency` 项是否把未开层也扫了；未开层应直接跳过 |
+| Lexing large files is slow | Check whether the builtin-name table has been accidentally expanded to thousands of entries; it should hold only standard-library function names |
+| `gate` gets slow | Check whether the `consistency` item scans unopened layers; unopened layers should be skipped directly |
 
 ---
 
-## 十三、安全与隐私
+## 13. Security and Privacy
 
-### 13.1 数据收集
+### 13.1 Data collection
 
-**零收集**。本地 CLI，无网络请求、无遥测、无分析。
+**Zero collection.** Local CLI, no network requests, no telemetry, no analytics.
 
-### 13.2 数据存储
+### 13.2 Data storage
 
-无持久化。不写配置文件、不写缓存、不写日志到用户目录。
+No persistence. No configuration files, no caches, no logs written to the user directory.
 
-### 13.3 传输加密
+### 13.3 Transport encryption
 
-无传输。
+None.
 
-### 13.4 权限模型
+### 13.4 Permission model
 
-读取命令行指定的文件。无网络、无写入（除 `go build` 产出的二进制）。
+Reads only the file given on the command line. No network, no writes (other than the binary produced by `go build`).
 
-### 13.5 已知风险
+### 13.5 Known risks
 
-| 风险 | 影响 | 缓解 |
+| Risk | Impact | Mitigation |
 |---|---|---|
-| `serica-bare` profile 不是内存安全的 | 内核/裸机代码可用 `unsafe`、裸指针、内联汇编 | 规格 §1.10 明示：文章层 ARC，系统层手动。这是设计选择不是缺陷 |
-| 编译不可信源码 | 词法/语法层只读不执行，无代码执行风险 | 当前不产生可执行文件，风险面极小；后端实现后需重新评估 |
-| 构建依赖 Go 工具链 | 供应链 | 只用标准库与 `go vet`；无 `go get` 第三方包 |
+| `serica-bare` profile is not memory-safe | Kernel/bare-metal code can use `unsafe`, raw pointers and inline assembly | Spec §1.10 states: ARC at the article level, manual at the system level. This is a design choice, not a defect |
+| Compiling untrusted source | The lexer/parser layers only read, never execute; no code-execution risk | No executable is produced at present, so the attack surface is minimal; reassess once backends land |
+| Build depends on the Go toolchain | Supply chain | Standard library and `go vet` only; no third-party packages via `go get` |
 
-### 13.6 漏洞上报
+### 13.6 Reporting vulnerabilities
 
-见 [SECURITY.md](./SECURITY.md)。**不承诺绝对安全**——尤其是 `bare` profile 明确放弃内存安全保证。
-
----
-
-## 十四、兼容性说明
-
-### 14.1 操作系统
-
-| 系统 | 状态 |
-|---|---|
-| macOS（Apple Silicon） | ✅ 主要开发与验证环境 |
-| macOS（Intel） | ⚠️ 预期可用，未验证 |
-| Linux（x86_64 / arm64） | ⚠️ 预期可用，未验证 |
-| Windows | ⚠️ 预期可用，未验证 |
-
-Go 交叉编译支持全部平台；未验证项不影响 `go build`。
-
-### 14.2 目标平台（发射器产出）
-
-| 目标 | 状态 |
-|---|---|
-| LLVM IR → x86_64 / arm64 | ✅ 已通（62 正例 41 过） |
-| LLVM IR → wasm | ❌ 未验证 |
-| C 源码 | ✅ 已通（62 正例 34 过） |
-| Rust 源码 | ✅ 已通（62 正例 26 过） |
-| Go 源码 | ✅ 已通（62 正例 27 过） |
-
-### 14.3 Go 版本
-
-| 版本 | 状态 |
-|---|---|
-| 1.27.4 | ✅ `go.mod` 锁定 |
-| ≥1.23 | ✅ THIRD-PARTY.md 声明的下限 |
-| <1.23 | ❌ 不支持 |
-
-### 14.4 明确不支持
-
-- 半角符号（除 `0-9` 与数字内小数点）
-- 半角空格与行首缩进
-- 花括号 `{}`、方括号 `[]`、表达式圆括号分组
-- 嵌套超过 3 层的容器段
-- 词表增删（封版 115 条目）
+See [SECURITY.md](./SECURITY.md). **No absolute security promise** — in particular the `bare` profile explicitly gives up memory-safety guarantees.
 
 ---
 
-## 十五、已知问题与限制
+## 14. Compatibility
 
-### 15.1 已知问题
+### 14.1 Operating systems
 
-| # | 问题 | 影响范围 | 临时规避 | 跟踪 |
+| System | Status |
+|---|---|
+| macOS (Apple Silicon) | ✅ Primary development and verification environment |
+| macOS (Intel) | ⚠️ Expected to work, unverified |
+| Linux (x86_64 / arm64) | ⚠️ Expected to work, unverified |
+| Windows | ⚠️ Expected to work, unverified |
+
+Go cross-compilation supports all platforms; unverified items do not affect `go build`.
+
+### 14.2 Target platforms (emitter output)
+
+| Target | Status |
+|---|---|
+| LLVM IR → x86_64 / arm64 | ✅ Working (41 of 62 positive cases pass) |
+| LLVM IR → wasm | ❌ Unverified |
+| C source | ✅ Working (34 of 62 positive cases pass) |
+| Rust source | ✅ Working (26 of 62 positive cases pass) |
+| Go source | ✅ Working (27 of 62 positive cases pass) |
+
+### 14.3 Go versions
+
+| Version | Status |
+|---|---|
+| 1.27.4 | ✅ pinned in `go.mod` |
+| ≥1.23 | ✅ lower bound declared in THIRD-PARTY.md |
+| <1.23 | ❌ unsupported |
+
+### 14.4 Explicitly unsupported
+
+- Half-width symbols (except `0-9` and decimal points inside numbers)
+- Half-width spaces and leading indentation
+- Curly braces `{}`, square brackets `[]`, parenthesised expression grouping
+- Container nesting deeper than 3 levels
+- Vocabulary additions or removals (frozen at 115 entries)
+
+---
+
+## 15. Known Issues and Limitations
+
+### 15.1 Known issues
+
+| # | Issue | Scope of impact | Temporary workaround | Tracking |
 |---|---|---|---|---|
-| 1 | 名字层已实现，但无块级作用域/遮蔽 | 篇级名全篇可见，局部先定义后使用 | 遵守 §2.7 约束 | `spec/semantics/S-021.md` |
-| 2 | 类型层已实现，但数据模型受限 | 列表元素仅 `i64`、泛型仅整数实例、无符号/宽度类型只有语法 | 见 §15.1 局限表 | `docs/semantic-gaps.md` |
-| 3 | `lsp` 只做诊断、`pack` 无依赖解析 | 无补全/跳转/包版本管理 | 编辑器语法高亮待补 | §5 / `archive/seed/lsp` |
-| 4 | 一致性套件 `total` 曾虚报 120 | 覆盖率失真 | 已按实测更正为 239 | [ERRORS.md](./ERRORS.md) |
-| 5 | 反例 `err-029` 规格冲突 | §1.4.5 未要求注释以句号收，§1.19#29 要求，正例 `全词.serica:41,44` 与之矛盾 | 挂起，交人裁决 | [ERRORS.md](./ERRORS.md) |
-| 6 | ~~NOTICE 仍描述 v2 方向~~ | 已按 v3 重写为 `THIRD-PARTY.md`，「不得出现 `.c` / `libLLVM`」的旧表述已删除 | 已修复 | §15.3 |
-| 7 | ~~`src/` 是早期 C 脚手架~~ | 已移除；旧 Go 种子归档在 `archive/seed/` | 已修复 | §11 |
-| 8 | 1.0.0 已发布 | 版本兼容承诺见 CHANGELOG | `git clone` + `go build` 或取 Release | §7.4 |
-| 9 | ~~CI 的 `.c` 检查与其声明不符，当前为红~~ | 已修：检查收窄为「构建产物中的 `.c`」，`tests/` 下转换器输入夹具与运行时压力夹具不再误判；同时 `git ls-files` 加 `core.quotepath=false` 以正确处理中文路径 | 本地模拟检查通过；CI job `build`/`test` 已扩到三平台 | `.github/workflows/docs-check.yml` |
+| 1 | Names layer implemented but without block scope/shadowing | File-level names visible throughout the file; locals must be defined before use | Follow §2.7 constraints | `spec/semantics/S-021.md` |
+| 2 | Type layer implemented but data model limited | List elements are `i64` only; generics instantiate only on integers; unsigned/width types are syntax only | See the limitation table in §15.1 | `docs/semantic-gaps.md` |
+| 3 | `lsp` only diagnoses; `pack` has no dependency resolution | No completion/goto/package version management | Editor syntax highlighting pending | §5 / `archive/seed/lsp` |
+| 4 | Consistency suite `total` once reported 120 | Distorted coverage | Corrected to the measured 239 | [ERRORS.md](./ERRORS.md) |
+| 5 | Negative case `err-029` spec conflict | §1.4.5 does not require comments to end with a full stop; §1.19#29 does; positive case `全词.serica:41,44` contradicts it | Suspended for human ruling | [ERRORS.md](./ERRORS.md) |
+| 6 | ~~NOTICE still describes the v2 direction~~ | Rewritten as `THIRD-PARTY.md` for v3; old wording forbidding `.c` / `libLLVM` removed | Fixed | §15.3 |
+| 7 | ~~`src/` is early C scaffolding~~ | Removed; the old Go seed is archived under `archive/seed/` | Fixed | §11 |
+| 8 | 1.0.0 released | Version compatibility promise in CHANGELOG | `git clone` + `go build`, or take the Release | §7.4 |
+| 9 | ~~CI `.c` check contradicts its own statement; currently red~~ | Fixed: the check is narrowed to "`.c` in build outputs"; converter input fixtures and runtime stress fixtures under `tests/` are no longer false positives; `git ls-files` sets `core.quotepath=false` to handle Chinese paths correctly | Local simulation passes; CI jobs `build`/`test` extended to three platforms | `.github/workflows/docs-check.yml` |
 
-### 15.2 功能状态（历史表已全部落地，第 323 轮核实）
+### 15.2 Feature status (historical table all landed, verified in round 323)
 
-> 原表 12 项全标「未开工/计划中」，与实际严重不符。**全部已实现**：
-> 名字检查（`serica check` 报 E300x）、类型检查（E400x）、单态化（R-SER-274）、
-> AST→`.sir`（`serica ir`）、四发射器（`--target llvm-ir|go|c|rust`）、
-> 运行时（ARC + 四目标真并发 + 异常捕获）、标准库（`std/` 45 模块、
-> §1.4.1 的 35 内置名四目标落地）、自举（`tests/自举/` 最小闭环）、
-> 格式化器（`serica fmt`）、LSP（`serica lsp`）。
-> 「三个优化 pass」手册无明确规格，未实现。
-> 逐条证据见 `docs/manual-gaps.md` 与验收脚本。
+> The original table marked all 12 items "not started / planned", grossly out of date with reality. **All implemented**:
+> name checking (`serica check` reports E300x), type checking (E400x), monomorphisation (R-SER-274),
+> AST → `.sir` (`serica ir`), four emitters (`--target llvm-ir|go|c|rust`),
+> runtime (ARC + real concurrency on four targets + exception capture), standard library (`std/` 45 modules,
+> the 35 builtin names of §1.4.1 landed on four targets), self-hosting (`tests/自举/` minimal loop),
+> formatter (`serica fmt`), LSP (`serica lsp`).
+> "Three optimisation passes" have no clear specification in the manual and are not implemented.
+> Item-by-item evidence in `docs/manual-gaps.md` and the acceptance scripts.
 
-| 功能 | 状态 | 证据 |
+| Feature | Status | Evidence |
 |---|---|---|
-| 名字 / 类型检查 | ✅ | `serica check`，E300x / E400x，124 反例 |
-| 单态化 | ✅ | `four-targets：228/228`，泛型取首=7 / 取大=9 |
-| AST → `.sir` | ✅ | `layers：10/10 OK` |
-| 四发射器 | ✅ | `examples：40/40 OK` |
-| 运行时 | ✅ | ARC + 四目标真并发 + 异常捕获 |
-| 标准库 | ✅ | 57 个 `.serica` 用例 + `stdexport：45/45` |
-| 自举（最小闭环） | ✅ | `selfhost.sh`，4 目标 × 3 文件 |
-| 格式化器 / LSP | ✅ | `tools：11/11 OK` |
-| 三个优化 pass | ⛔ 手册无规格 | 不臆造 |
+| Name / type checking | ✅ | `serica check`, E300x / E400x, 124 negative cases |
+| Monomorphisation | ✅ | `four-targets: 228/228`, generic first-arg=7 / larger=9 |
+| AST → `.sir` | ✅ | `layers: 10/10 OK` |
+| Four emitters | ✅ | `examples: 40/40 OK` |
+| Runtime | ✅ | ARC + real concurrency on four targets + exception capture |
+| Standard library | ✅ | 57 `.serica` cases + `stdexport: 45/45` |
+| Self-hosting (minimal loop) | ✅ | `selfhost.sh`, 4 targets × 3 files |
+| Formatter / LSP | ✅ | `tools: 11/11 OK` |
+| Three optimisation passes | ⛔ No specification in manual | Not invented |
 
-### 15.3 待同步文档
+### 15.3 Documentation to sync
 
-- **`THIRD-PARTY.md`**：已按 v3 方向重写「三、构建期工具链」与「四、链接期组件」两节，旧 NOTICE 中与四目标发射冲突的表述已删除。
-- **语言规格（仓库外）**：§1.4.5 与 §1.19#29 冲突，待规格修订（需决策记录 + 人签字）。
+- **`THIRD-PARTY.md`**: the "build-time toolchain" and "link-time components" sections are rewritten for v3; the old wording in NOTICE that contradicted four-target emission is removed.
+- **Language specification (kept outside the repository)**: §1.4.5 conflicts with §1.19#29; needs a spec revision (decision record + human sign-off).
 
-### 15.4 CI 文档校验
+### 15.4 CI document checks
 
-- **必需文件列表**：`docs-check.yml` 曾把已改名的 `NOTICE` 列为必需文件，导致文档校验作业持续失败；已改为校验 `THIRD-PARTY.md`。
-- **`.c` 检查**：已收窄为排除 `tests/` 下的转换器输入夹具与运行时压力夹具（见 §15.1 #9）。
-- **规格计数校验**：规格正文不在仓库内，该步骤仅在显式提供 `SERICA_SPEC` 环境变量时执行，不再写死本机路径。
+- **Required-file list**: `docs-check.yml` used to list the renamed `NOTICE` as a required file, so the document-check job failed; it now requires `THIRD-PARTY.md`.
+- **`.c` check**: narrowed to exclude the converter input fixtures and runtime stress fixtures under `tests/` (see §15.1 #9).
+- **Spec-count check**: the specification is kept outside the repository, so this step runs only when `SERICA_SPEC` is explicitly provided and no longer hard-codes a local machine path.
 
 ---
 
-## 十六、更新日志
+## 16. Changelog
 
-遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。完整记录见 [CHANGELOG.md](./CHANGELOG.md)。
+Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/). Full record in [CHANGELOG.md](./CHANGELOG.md).
 
-**注意**：`CHANGELOG.md` 记录已发布版本；`1.0.0` 起同时发布可执行产物（GitHub Release）。
+**Note**: `CHANGELOG.md` records released versions; since `1.0.0` executable artefacts (GitHub Releases) are published alongside.
 
 ### [Unreleased]
 
-#### 变更
-- 架构方向 v3：从「自研十后端直出机器码」改为「三层 IR + 四目标发射」。取消「不依赖 LLVM」「不经过 C」两条红线，保留「词表封版」「全中文」「核心自研」「自举」「双层同语言」五条
-- 优化 pass 从 9 个减到 3 个（常量折叠 / 死代码消除 / 内联）
-- 明确 LLVM IR 为首个发射器（M4），Rust / C / Go 次之（M5）
+#### Changed
+- Architecture direction v3: from "ten self-built backends emitting machine code directly" to "three-layer IR + four-target emission". The red lines "no LLVM dependency" and "no C in between" are dropped; the five red lines "frozen vocabulary", "fully Chinese", "self-developed core", "self-hosting" and "same language at both layers" remain
+- Optimisation passes reduced from 9 to 3 (constant folding / dead-code elimination / inlining)
+- LLVM IR explicitly the first emitter (M4), Rust / C / Go next (M5)
 
-#### 新增
-- 语法分析实现（`archive/seed/ed/parse`，2718 行），语法层 **75/75**
+#### Added
+- Parser implemented (`archive/seed/parse`, 2718 lines), syntax layer **75/75**
 
 ### [0.0.1] — 2026-11-30
 
-#### 新增
-- 词法分析（`archive/seed/ed/lex`，lexer.go 904 + token.go 262 行），13 类符号、115 条目词表、两段分词
-- 语法分析（`archive/seed/ed/parse`）
-- 一致性套件执行器（`archive/seed/consistency.go`）、六项门禁（`archive/seed/gate.go`）
-- 诊断模块（`archive/seed/diag`），码位列 + 显示列
-- 一致性套件 221 条目（词法 16 / 语法 137 / 名字 13 / 类型 33 / 语义 20）
+#### Added
+- Lexer (`archive/seed/lex`, lexer.go 904 + token.go 262 lines), 13 symbol classes, 115-entry vocabulary, two-stage tokenisation
+- Parser (`archive/seed/parse`)
+- Consistency-suite runner (`archive/seed/consistency.go`), six gates (`archive/seed/gate.go`)
+- Diagnostics module (`archive/seed/diag`), code-point + display columns
+- Consistency suite 221 items (lex 16 / parse 137 / names 13 / types 33 / semantics 20)
 
-#### 修复
-- 一致性套件 `total` 从虚报的 120 更正：先记 106，后按分层实测统一为 122
+#### Fixed
+- Consistency-suite `total` corrected from the inflated 120: first recorded as 106, then unified to 122 per layered measurement
 
-### 规格 v3.1 — 2026-11-27
+### Spec v3.1 — 2026-11-27
 
-#### 新增
-- 字符字面量语法 `字符【「中」】` / `字符【20013】`
-- 定长数组声明语法
-- 带标签类型取值语法（`可选` / `成败` / 联合）
-- 内置名表章节（§1.21）
-- 两级分词
-- 语义硬规则 3 条（总数 25 → 28）、反例 10 条（总数 50 → 60）、错误码 7 个
+#### Added
+- Character-literal syntax `字符【「中」】` / `字符【20013】`
+- Fixed-length array declaration syntax
+- Tagged type-value syntax (`可选` / `成败` / union)
+- Builtin-name table chapter (§1.21)
+- Two-stage tokenisation
+- 3 semantic hard rules (total 25 → 28), 10 negative cases (total 50 → 60), 7 error codes
 
-#### 变更
-- 标准库函数改名避免与词表词冲突（`转整数` → `转换整数` 等）
-- 词表计数口径固定：115 条目 / 113 唯一词形
+#### Changed
+- Standard-library functions renamed to avoid clashing with vocabulary words (`转整数` → `转换整数` etc.)
+- Vocabulary counting convention fixed: 115 entries / 113 unique word forms
 
 ---
 
-## 十七、后续路线图
+## 17. Roadmap
 
-**以下为非承诺计划，不含交付时间。**
+**The following is a non-committal plan, with no delivery dates.**
 
-| # | 计划项 | 状态 | 目标版本 |
+| # | Planned item | Status | Target version |
 |---|---|---|---|
-| 1 | M2：名字检查 + 类型检查 | 未开始 | 0.1.0 |
-| 2 | M3：单态化 + AST → `.sir` 降级 | 未开始 | 0.2.0 |
-| 3 | M3：三个优化 pass（常量折叠 / DCE / 内联） | 未开始 | 0.2.0 |
-| 4 | M4：LLVM IR 发射器（首个目标） | 未开始 | 0.3.0 |
-| 5 | M5：Rust / C / Go 发射器 | 未开始 | 0.4.0 |
-| 6 | M5：运行时（`serica-std`） | 未开始 | 0.4.0 |
-| 7 | M5–M6：标准库 | 未开始 | 0.5.0 |
-| 8 | `serica-bare` profile 八项（`unsafe` / 内联汇编 / 裸指针 / `repr(C)` / `volatile` / 链接脚本 / 裸机三元组 / `no_std`） | 未开始 | 0.6.0 |
-| 9 | M6+：自举（用 Serica 重写编译器本体） | 未开始 | 1.0.0 |
-| 10 | ~~同步 `NOTICE` 到 v3 方向~~ | 已改为 `THIRD-PARTY.md` 并同步 v3 | 已完成 | 不限 |
-| 11 | 解决 §1.4.5 与 §1.19#29 冲突 | 待决策 | 不限 |
-| 12 | 格式化器 / LSP / 包管理 | 未开始 | 不限 |
+| 1 | M2: name checking + type checking | Not started | 0.1.0 |
+| 2 | M3: monomorphisation + AST → `.sir` lowering | Not started | 0.2.0 |
+| 3 | M3: three optimisation passes (constant folding / DCE / inlining) | Not started | 0.2.0 |
+| 4 | M4: LLVM IR emitter (first target) | Not started | 0.3.0 |
+| 5 | M5: Rust / C / Go emitters | Not started | 0.4.0 |
+| 6 | M5: runtime (`serica-std`) | Not started | 0.4.0 |
+| 7 | M5–M6: standard library | Not started | 0.5.0 |
+| 8 | `serica-bare` profile eight items (`unsafe` / inline assembly / raw pointers / `repr(C)` / `volatile` / linker script / bare-metal triple / `no_std`) | Not started | 0.6.0 |
+| 9 | M6+: self-hosting (rewrite the compiler in Serica) | Not started | 1.0.0 |
+| 10 | ~~Sync `NOTICE` to v3~~ | Changed to `THIRD-PARTY.md` and synced to v3 | Done |
+| 11 | Resolve §1.4.5 vs §1.19#29 conflict | Pending decision | — |
+| 12 | Formatter / LSP / package management | Not started | — |
 
-**Taycho-OS 的前置依赖**共 8 项（`unsafe` / 内联汇编 / `no_std` / 裸指针 / `repr(C)` / `volatile` / 链接脚本 / 裸机三元组），全部属于 `bare` profile。
+**Taycho-OS prerequisites** total 8 items (`unsafe` / inline assembly / `no_std` / raw pointers / `repr(C)` / `volatile` / linker script / bare-metal triple), all in the `bare` profile.
 
 ---
 
-## 十八、参与贡献
+## 18. Contributing
 
-### 18.1 开发环境搭建
+### 18.1 Development setup
 
 ```bash
 git clone https://github.com/ntars/serica.git
-cd serica
-go build -o serica ./archive/seed/
-./serica gate     # 基线必须全绿再动手
+cd Serica
+go build -o serica ./seed/
+./serica gate     # baseline must be all green before making changes
 ```
 
-### 18.2 分支模型
+### 18.2 Branching model
 
-- `main` — 稳定
-- `feat/<主题>` — 功能
-- `fix/<主题>` — 修复
-- 合并前 `./serica gate` 必须全绿
+- `main` — stable
+- `feat/<topic>` — features
+- `fix/<topic>` — fixes
+- `./serica gate` must be all green before merging
 
-### 18.3 提交规范
+### 18.3 Commit convention
 
-[Conventional Commits](https://www.conventionalcommits.org/zh-hans/)：
+[Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
 
 ```text
-feat(parse): 实现容器段三层嵌套检查
-fix(lex): 半角冒号误判为全角
-spec: 修订 §1.4.5 与反例 29 的冲突
+feat(parse): implement three-level container nesting check
+fix(lex): half-width colon misclassified as full-width
+spec: revise §1.4.5 and negative case 29 conflict
 ```
 
-### 18.4 PR 要求
+### 18.4 Pull request requirements
 
-1. `./serica gate` 六项全绿；
-2. 改词法或语法必须补对应一致性条目（正例或反例）；
-3. **不得修改 §1 语言规格**——它已冻结。需修改时先新增 `spec/决策/` 记录并取得签字；
-4. 不得增删词表条目（封版 115）；
-5. 不得引入第三方 Go 包（核心自研红线）；
-6. 新增「尚未实现」的占位命令必须在 README 与 `CHANGELOG.md` 同步声明。
+1. All six items of `./serica gate` are green;
+2. Changes to lexing or grammar must add corresponding consistency items (positive or negative);
+3. **Do not modify §1 language semantics** — it is frozen. Revisions require a new record under `spec/决策/` with sign-off;
+4. Do not add or remove vocabulary entries (frozen at 115);
+5. Do not introduce third-party Go packages (core self-development red line);
+6. Placeholder commands for "not yet implemented" features must be declared in both README and `CHANGELOG.md`.
 
-### 18.5 行为准则
+### 18.5 Code of conduct
 
-见 [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)。
+See [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
 
-### 18.6 Issue 模板
+### 18.6 Issue templates
 
-| 类型 | 须包含 |
+| Type | Must include |
 |---|---|
-| 词法/语法错误 | `.serica` 源码片段、`serica lex` 输出、期望 vs 实际、错误码 |
-| 规格歧义 | 涉及哪两个章节、为什么冲突、建议如何裁决 |
-| 实现建议 | 属于哪一层（①–⑦）、是否与红线冲突 |
+| Lexer/grammar error | `.serica` snippet, `serica lex` output, expected vs actual, error code |
+| Specification ambiguity | Which two sections, why they conflict, suggested ruling |
+| Implementation suggestion | Which layer (①–⑦), whether it conflicts with a red line |
 
 ---
 
-## 十九、版权与许可
+## 19. Copyright and Licence
 
 ```text
 Copyright © 2026 Serica contributors. Licensed under the MIT License.
 ```
 
-- **许可**：MIT，全文见 [LICENSE](./LICENSE)。SPDX：`MIT`。全部源码、规格、测试与脚本统一适用，不按目录区分。
-- **为什么是 MIT**：规格文本需要能被自由摘抄进其他实现、教材或试卷，代码也需要最低门槛的接入方式。MIT 对两者都是同一份，再分发只需保留版权声明与许可全文，可商用、可闭源、可修改，**无传染性**。
-- **生成的产物**：用 Serica 编译器编译出的程序、IR、目标文件，其许可由使用者自行决定，本项目不主张任何权利。
-- **第三方归属**：[THIRD-PARTY.md](./THIRD-PARTY.md)
+- **Licence**: MIT, full text in [LICENSE](./LICENSE). SPDX: `MIT`. Applies uniformly to all source, specifications, tests and scripts, with no per-directory split.
+- **Why MIT**: the specification text needs to be freely excerptable into other implementations, textbooks or exam papers, and the code needs the lowest barrier to adoption. MIT is a single licence for both: redistribution only needs the copyright notice and licence text, commercial use, closed-source use and modification are allowed, and it is **non-copyleft**.
+- **Generated artefacts**: programs, IR and object files compiled with the Serica compiler are licensed at the user's discretion; this project claims no rights over them.
+- **Third-party attribution**: [THIRD-PARTY.md](./THIRD-PARTY.md)
 
 ---
 
-## 二十、第三方组件与商标声明
+## 20. Third-Party Components and Trademark Notice
 
-### 20.1 第三方源代码依赖
+### 20.1 Third-party source code dependencies
 
-**无。** 编译器、运行时、标准库与工具链均为自研实现。
+**None.** The compiler, runtime, standard library and toolchain are all self-developed.
 
-### 20.2 构建期工具链
+### 20.2 Build-time toolchain
 
-| 工具 | 版本 | 随项目分发 | 许可 |
+| Tool | Version | Shipped with project | Licence |
 |---|---|---|---|
-| Go 工具链 | ≥1.23（锁 1.27.4） | 否 | BSD-3-Clause |
-| `llc`（LLVM，M4 起） | 待定 | 否 | Apache-2.0 with LLVM exceptions |
-| `rustc`（M5 起） | 待定 | 否 | MIT / Apache-2.0 |
-| `cc`（M5 起） | 待定 | 否 | 系统自带 |
-| `go build`（M5 起） | 同 Go | 否 | BSD-3-Clause |
+| Go toolchain | ≥1.23 (pinned 1.27.4) | No | BSD-3-Clause |
+| `llc` (LLVM, from M4) | TBD | No | Apache-2.0 with LLVM exceptions |
+| `rustc` (from M5) | TBD | No | MIT / Apache-2.0 |
+| `cc` (from M5) | TBD | No | System-provided |
+| `go build` (from M5) | Same as Go | No | BSD-3-Clause |
 
-**红线第 3 条仍然有效**：不许调用 `cc` / `clang` 编译 `.serica` 源码，不许把 Serica 源码喂给 gcc。允许的是——用 `llc` / `rustc` / `cc` / `go build` 编译 **Serica 自己生成的中间产物**。区别在于：语义、类型、优化决策全在 Serica 里，外部工具只做指令选择与链接。
+**Red line #3 remains in force**: never invoke `cc` / `clang` on `.serica` source, never feed Serica source to gcc. What is allowed is using `llc` / `rustc` / `cc` / `go build` to compile **intermediates generated by Serica itself**. The difference: semantics, types and optimisation decisions all live in Serica; external tools only do instruction selection and linking.
 
-### 20.3 文档中提及的第三方名称
+### 20.3 Third-party names mentioned in documentation
 
-规格与首页为说明设计差异提及 C、C++、Rust、Go、Zig、Python、JavaScript、易语言、文言语、段言、LLVM、WebAssembly。仅用于对比说明，仓库不含这些项目的任何源代码或衍生作品。
+The specification and this page mention C, C++, Rust, Go, Zig, Python, JavaScript, 易语言, 文言语, 段言, LLVM and WebAssembly to explain design differences. These are for comparison only; the repository contains no source code or derivative works of those projects.
 
-### 20.4 完整声明
+### 20.4 Full statement
 
-见 [THIRD-PARTY.md](./THIRD-PARTY.md)。该文件已按 v3 方向重写，与本章口径一致。
+See [THIRD-PARTY.md](./THIRD-PARTY.md). That file has been rewritten for v3 and is consistent with this chapter.
 
-**本章不替代 THIRD-PARTY.md 文件。**
+**This chapter does not replace the THIRD-PARTY.md file.**
 
 ---
 
-## 附：文档索引
+## Appendix: Document index
 
-| 文档 | 内容 |
+| Document | Content |
 |---|---|
-| [spec/决策/D-0001.md](spec/决策/D-0001.md) | 架构决策记录 D-0001 |
-| [CHANGELOG.md](./CHANGELOG.md) | 规格版本更新记录 |
-| [ERRORS.md](./ERRORS.md) | 错误与更正留痕 |
-| [CONTRIBUTING.md](./CONTRIBUTING.md) | 参与贡献 |
-| [SECURITY.md](./SECURITY.md) | 安全策略 |
-| [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) | 行为准则 |
-| [THIRD-PARTY.md](./THIRD-PARTY.md) | 第三方组件与商标声明 |
+| [spec/决策/D-0001.md](spec/决策/D-0001.md) | Architecture decision record D-0001 |
+| [CHANGELOG.md](./CHANGELOG.md) | Specification version history |
+| [ERRORS.md](./ERRORS.md) | Error and correction log |
+| [CONTRIBUTING.md](./CONTRIBUTING.md) | Contributing |
+| [SECURITY.md](./SECURITY.md) | Security policy |
+| [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) | Code of conduct |
+| [THIRD-PARTY.md](./THIRD-PARTY.md) | Third-party components and trademark notice |
 | [README_EN.md](./README_EN.md) | English version |
 
 ---
 
-## 相关文件
+## Related Files
 
-- 规格版本记录：[`CHANGELOG.md`](./CHANGELOG.md)
-- 错误与更正留痕：[`ERRORS.md`](./ERRORS.md)
-- 许可全文：[`LICENSE`](./LICENSE)
-- 许可全文：[`LICENSE`](./LICENSE)
-- 第三方组件与商标：[`THIRD-PARTY.md`](./THIRD-PARTY.md)
-- 参与方式与提交规范：[`CONTRIBUTING.md`](./CONTRIBUTING.md)
-- 漏洞上报渠道：[`SECURITY.md`](./SECURITY.md)
-- 社区行为规范：[`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md)
-- 架构决策记录：[`spec/决策/D-0001.md`](./spec/决策/D-0001.md)
-- 英文版：[`README_EN.md`](./README_EN.md)
+- Specification version history: [`CHANGELOG.md`](./CHANGELOG.md)
+- Error and correction log: [`ERRORS.md`](./ERRORS.md)
+- Full licence text: [`LICENSE`](./LICENSE)
+- Full licence text: [`LICENSE`](./LICENSE)
+- Third-party components and trademarks: [`THIRD-PARTY.md`](./THIRD-PARTY.md)
+- Contributing and commit conventions: [`CONTRIBUTING.md`](./CONTRIBUTING.md)
+- Vulnerability reporting channel: [`SECURITY.md`](./SECURITY.md)
+- Community code of conduct: [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md)
+- Architecture decision records: [`spec/决策/D-0001.md`](./spec/决策/D-0001.md)
+- English version: [`README_EN.md`](./README_EN.md)
