@@ -26,7 +26,7 @@ jobs:
           set -euo pipefail
           fail=0
           # 语言规格由维护者单独维护，仓库内不保存副本，故此处不校验规格文件存在性。
-          for f in README.md README.zh.md LICENSE THIRD-PARTY.md CHANGELOG.md \
+          for f in README.md README.zh-CN.md LICENSE THIRD-PARTY.md CHANGELOG.md \
                    CONTRIBUTING.md SECURITY.md CODE_OF_CONDUCT.md \
                    .gitignore; do
             if [ ! -f "$f" ]; then
@@ -46,7 +46,7 @@ jobs:
         run: |
           set -euo pipefail
           fail=0
-          for doc in README.md README.zh.md CONTRIBUTING.md SECURITY.md; do
+          for doc in README.md README.zh-CN.md CONTRIBUTING.md SECURITY.md; do
             [ -f "$doc" ] || continue
             while IFS= read -r link; do
               [ -z "$link" ] && continue
