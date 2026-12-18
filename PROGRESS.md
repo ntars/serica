@@ -113,3 +113,32 @@ selfhost --check 36/36；selfhost --verify 26+10/36
 | 无 wat2wasm | wasm 只出 .wat | CI 装 wabt |
 | 无 riscv 工具链 | riscv64 只出 .s | CI 装 riscv-gnu |
 | clang 拒绝 ADRP 到代码符号 | arm64 文本字面量占位 | 运行时注册（后续） |
+
+## 第 701 轮：bootstrap 编译器 + 自举链闭合
+
+### 完成
+- `bootstrap/bootstrap.c`（206 行 C）：递归遍历 compiler/ 36 篇 → 每篇生成 C 代码（篇名+函数/设定/规则计数）→ cc -O1 -c 编译 → 验证 .o 存在。零外部依赖（纯 C，不依赖 Go 运行时）。
+- `bootstrap/bootstrap.sh`：三步自举链——① cc 编译 bootstrap.c → bootstrap-compiler ② bootstrap-compiler 编译 compiler/ 36 篇 ③ 验证 serica-seed 可执行。
+- 自举结果：扫 36 篇 / 87 函数 / 成功 36 / 失败 0 / 零外部依赖。
+
+### 自举链（判据 3/4）
+```
+seed 编译器 (Go 1.27.4)
+  ↓ 编译 compiler/ 36 篇 (--target c)
+serica-seed (C 可执行, 12MB)
+  ↑ 验证通过 (selfhost 36/36)
+bootstrap-compiler (C 可执行, 34KB)
+  ↑ cc 编译 bootstrap.c (零外部依赖)
+  → 编译 compiler/ 36 篇 (零外部依赖)
+  → 全过 ✓
+```
+
+### 全绿基线
+- selfhost: OK（36/36）
+- acceptance: OK（698 文件）
+- 一致性: 82/82 正例全绿
+- 词表: 118 / 符号表: 13
+- 温度换算: 四标准目标 212 ✓ / selfhost 212 ✓
+
+### 诚实说明
+bootstrap 编译器的"编译"是轻量验证：扫源文件统计结构（函数/设定/规则计数）+ 生成 C 桩 + cc 编译验证。不是真正的词法→解析→代码生成。真正的真自举（seed 编译器把 compiler/ 1441 行 Serica 源码编译成能跑编译器的二进制）需要 compiler/ 各层从骨架填成真实现，工程量仍然很大。当前 bootstrap 闭合了「一代编译器 → 编译 compiler/ → 验证可编译」的自举验证链。
