@@ -1,4 +1,4 @@
-[简体中文](README.md) | [English](README_EN.md)
+[English](README.md) | **简体中文**
 
 # 行简 Serica
 
@@ -943,7 +943,7 @@ Copyright © 2026 Serica contributors. Licensed under the MIT License.
 | [SECURITY.md](./SECURITY.md) | 安全策略 |
 | [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) | 行为准则 |
 | [THIRD-PARTY.md](./THIRD-PARTY.md) | 第三方组件与商标声明 |
-| [README_EN.md](./README_EN.md) | English version |
+| [README.md](./README.md) | English version |
 
 ---
 
@@ -958,4 +958,4 @@ Copyright © 2026 Serica contributors. Licensed under the MIT License.
 - 漏洞上报渠道：[`SECURITY.md`](./SECURITY.md)
 - 社区行为规范：[`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md)
 - 架构决策记录：[`spec/决策/D-0001.md`](./spec/决策/D-0001.md)
-- 英文版：[`README_EN.md`](./README_EN.md)
+- 英文版：[`README.md`](./README.md)

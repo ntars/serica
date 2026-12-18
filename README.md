@@ -1,4 +1,4 @@
-[简体中文](README.md) | [English](README_EN.md)
+**English** | [简体中文](README.zh-CN.md)
 
 # Serica
 
@@ -943,7 +943,7 @@ See [THIRD-PARTY.md](./THIRD-PARTY.md). That file has been rewritten for v3 and 
 | [SECURITY.md](./SECURITY.md) | Security policy |
 | [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) | Code of conduct |
 | [THIRD-PARTY.md](./THIRD-PARTY.md) | Third-party components and trademark notice |
-| [README_EN.md](./README_EN.md) | English version |
+| [README.zh-CN.md](./README.zh-CN.md) | Chinese version |
 
 ---
 
@@ -958,4 +958,4 @@ See [THIRD-PARTY.md](./THIRD-PARTY.md). That file has been rewritten for v3 and 
 - Vulnerability reporting channel: [`SECURITY.md`](./SECURITY.md)
 - Community code of conduct: [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md)
 - Architecture decision records: [`spec/决策/D-0001.md`](./spec/决策/D-0001.md)
-- English version: [`README_EN.md`](./README_EN.md)
+- Chinese version: [`README.zh-CN.md`](./README.zh-CN.md)
