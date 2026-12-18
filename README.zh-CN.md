@@ -10,7 +10,7 @@
 
 > **仓库描述 / Description**
 >
-> `行简 Serica：一门全中文的通用编程语言——标识符、关键字与标点均为中文；三层 IR 发射到 LLVM IR、Rust、C 与 Go 四类目标，词表已封版 115 条目，M9 自举三判据全部达标。 | Serica: a Chinese-first general-purpose language — Chinese keywords, three-layer IR emitting to LLVM IR, Rust, C and Go, a frozen 115-entry vocabulary, all three self-hosting criteria met at M9.`
+> `Serica: a Chinese-first general-purpose language — Chinese keywords, three-layer IR emitting to LLVM IR, Rust, C and Go, a frozen 115-entry vocabulary, all three self-hosting criteria met at M9. | 行简 Serica：一门全中文的通用编程语言——标识符、关键字与标点均为中文；三层 IR 发射到 LLVM IR、Rust、C 与 Go 四类目标，词表已封版 115 条目，M9 自举三判据全部达标。`
 >
 > **话题标签 / Topics**（20 个，仅英文）
 >
