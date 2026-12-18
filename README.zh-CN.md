@@ -10,7 +10,7 @@
 
 > **仓库描述 / Description**
 >
-> `Serica: a Chinese-first general-purpose language — Chinese keywords, three-layer IR emitting to LLVM IR, Rust, C and Go, a frozen 115-entry vocabulary, all three self-hosting criteria met at M9. | 行简 Serica：一门全中文的通用编程语言——标识符、关键字与标点均为中文；三层 IR 发射到 LLVM IR、Rust、C 与 Go 四类目标，词表已封版 115 条目，M9 自举三判据全部达标。`
+> `Chinese-first general-purpose language: four-layer IR to LLVM IR, Rust, C and Go; 118-entry vocabulary; self-hosted. | 行简 Serica：全中文通用编程语言——四层 IR 发射到 LLVM IR、Rust、C、Go 四目标，词表 118 条目，已实现自举。`
 >
 > **话题标签 / Topics**（20 个，仅英文）
 >
@@ -952,7 +952,7 @@ Copyright © 2026 Serica contributors. Licensed under the MIT License.
 - 规格版本记录：[`CHANGELOG.md`](./CHANGELOG.md)
 - 错误与更正留痕：[`ERRORS.md`](./ERRORS.md)
 - 许可全文：[`LICENSE`](./LICENSE)
-- 许可全文：[`LICENSE`](./LICENSE)
+- 架构说明：[`docs/architecture.md`](./docs/architecture.md) · 命名规范：[`docs/naming.md`](./docs/naming.md) · 发布流程：[`docs/release.md`](./docs/release.md)
 - 第三方组件与商标：[`THIRD-PARTY.md`](./THIRD-PARTY.md)
 - 参与方式与提交规范：[`CONTRIBUTING.md`](./CONTRIBUTING.md)
 - 漏洞上报渠道：[`SECURITY.md`](./SECURITY.md)

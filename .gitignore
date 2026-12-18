@@ -45,3 +45,6 @@ __pycache__/
 *.pyc
 .ACCEPTANCE.log.*
 .serica-cache/
+
+# 本地工具状态
+.workbuddy/

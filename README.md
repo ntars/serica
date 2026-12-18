@@ -10,7 +10,7 @@
 
 > **Repository Description**
 >
-> `Serica: a Chinese-first general-purpose language — Chinese keywords, four-layer IR stack (L1 AST / L2 SIR / L3 SMIR / L4 machine code) emitting to four targets (LLVM IR / Rust / C / Go), 118-entry vocabulary (§1.21 extensible), 51 builtins (§1.4.1). | 行简 Serica：一门全中文的通用编程语言——标识符、关键字与标点均为中文；四层 IR 栈（L1 AST / L2 SIR / L3 SMIR / L4 机器码）发射到四目标（LLVM IR / Rust / C / Go），词表 118 条目（§1.21 可扩），内置名 51 项（§1.4.1）。`
+> `Chinese-first general-purpose language: four-layer IR to LLVM IR, Rust, C and Go; 118-entry vocabulary; self-hosted. | 行简 Serica：全中文通用编程语言——四层 IR 发射到 LLVM IR、Rust、C、Go 四目标，词表 118 条目，已实现自举。`
 >
 > **Topics** (20, English only)
 >
@@ -952,7 +952,7 @@ See [THIRD-PARTY.md](./THIRD-PARTY.md). That file has been rewritten for v3 and 
 - Specification version history: [`CHANGELOG.md`](./CHANGELOG.md)
 - Error and correction log: [`ERRORS.md`](./ERRORS.md)
 - Full licence text: [`LICENSE`](./LICENSE)
-- Full licence text: [`LICENSE`](./LICENSE)
+- Architecture: [`docs/architecture.md`](./docs/architecture.md) · Naming: [`docs/naming.md`](./docs/naming.md) · Release: [`docs/release.md`](./docs/release.md)
 - Third-party components and trademarks: [`THIRD-PARTY.md`](./THIRD-PARTY.md)
 - Contributing and commit conventions: [`CONTRIBUTING.md`](./CONTRIBUTING.md)
 - Vulnerability reporting channel: [`SECURITY.md`](./SECURITY.md)
