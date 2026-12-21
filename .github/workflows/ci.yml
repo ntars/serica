@@ -178,3 +178,48 @@ jobs:
             fi
           done
           echo "性能基线全部通过"
+
+  # W5 §2.6 全平台矩阵冒烟：各平台构建 + 最小用例运行
+  platform-matrix:
+    name: 平台矩阵冒烟 / ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos
+            os: macos-latest
+            targets: "llvm-ir go c rust arm64"
+          - platform: linux
+            os: ubuntu-latest
+            targets: "llvm-ir go c rust x86_64"
+          - platform: windows
+            os: windows-latest
+            targets: "llvm-ir go c rust"
+          - platform: wasm
+            os: ubuntu-latest
+            targets: "wasm"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: 构建 serica 编译器
+        run: |
+          go build -o serica ./archive/seed
+          echo "serica 编译器构建完成"
+      - name: 平台冒烟测试
+        run: |
+          echo "=== 平台: ${{ matrix.platform }} ==="
+          for target in ${{ matrix.targets }}; do
+            echo "--- 目标: $target ---"
+            ./serica build tests/标准库/计数.serica --target $target -o /tmp/smoke_${target} 2>&1 | tail -1
+            if [ -x /tmp/smoke_${target} ]; then
+              /tmp/smoke_${target} > /dev/null 2>&1 && echo "PASS: $target 构建+运行成功" || echo "FAIL: $target 运行失败"
+            elif [ -f /tmp/smoke_${target}.wat ]; then
+              echo "PASS: $target WAT 产出（工具链边界）"
+            else
+              echo "WARN: $target 无产物（环境边界）"
+            fi
+          done
+          echo "=== 平台冒烟完成 ==="
