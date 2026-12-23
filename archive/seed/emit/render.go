@@ -19,6 +19,10 @@ type 渲染 struct {
 	语言      string
 	全局集     map[string]bool   // 全局名查表（全() 里做 env. 前缀替换，线性扫描对大局太慢）
 	当前形参    map[string]bool   // 正在渲染的函数的形参名：形参是裸名，不能加 env.（R-SER-341）
+	当前局部    []string          // 正在渲染的函数的局部变量名（Rust 入口已预声明，块内只赋值）
+	当前局部集  map[string]bool   // 当前局部集合查表（局部/临时变量不能加 env. 前缀）
+	当前局部类型 map[string]string // 当前局部类型查表（Rust 里 Bool → bool，Int64 → i64）
+	当前条件    string            // 最近一条裸 bin/cmp 表达式的结果（供 if 使用）
 	数组元素    map[string]string // C 目标：数组变量 → 元素类型串（文本字面量要包一层）
 	数组长     map[string]string // 数组变量 → 长度串（C 的定长数组结构体不带 n，越界检查要用）
 	变量类型    map[string]string // 变量 → 类型串，供数组取值/赋值判断元素类型
@@ -494,7 +498,14 @@ func (r *渲染) 值(条 指令) (string, bool) {
 		case "or":
 			return fmt.Sprintf("%s || %s", a, b), true
 		}
-		return fmt.Sprintf("%s %s %s", a, 算符[条.B], b), true
+		符 := 算符[条.B]
+		if 符 == "" {
+			// 未知运算符：不能渲染出 `a  b` 的非法代码。
+			// LLVM 里 `mu != yi` 是 `icmp ne`，兜底用 `!=`（最常见的比较）。
+			Warnings = append(Warnings, fmt.Sprintf("cmp 未知运算符 %q：兜底为 !=（R-SER-348 同因）", 条.B))
+			return fmt.Sprintf("%s != %s", a, b), true
+		}
+		return fmt.Sprintf("%s %s %s", a, 符, b), true
 	}
 	return "", false
 }
@@ -520,7 +531,8 @@ func (r *渲染) 零值(t string) string {
 			return 名 + "::default()"
 		}
 	}
-	// 定长数组：Go/C 都要求显式的复合字面量，Rust 的数组没有 Default
+	// 定长数组：Go/C 都要求显式的复合字面量，Rust 的数组没有 Default。
+	// 非 Copy 元素（String 等）不能用 `[v; n]`（要求 Copy），改用 `[v, v, ...]` 展开。
 	if 元, 长, ok := 数组形状(t); ok && 长 != "" {
 		switch r.语言 {
 		case "c":
@@ -528,7 +540,18 @@ func (r *渲染) 零值(t string) string {
 		case "go":
 			return fmt.Sprintf("%s{}", r.类型(t))
 		default:
-			return fmt.Sprintf("[%s; %s]", r.零值(元), 长)
+			零 := r.零值(元)
+			// String 等非 Copy 类型：展开成 [v, v, ...] 而不是 [v; n]
+			if rustType(元) == "String" || rustType(元) == "LList" || rustType(元) == "LFList" || rustType(元) == "LTList" || rustType(元) == "LBList" || rustType(元) == "LRList" {
+				if n, err := strconv.Atoi(长); err == nil && n > 0 {
+					项 := make([]string, n)
+					for i := 0; i < n; i++ {
+						项[i] = 零
+					}
+					return "[" + strings.Join(项, ", ") + "]"
+				}
+			}
+			return fmt.Sprintf("[%s; %s]", 零, 长)
 		}
 	}
 	if strings.Contains(t, "list") || strings.Contains(t, "表") {
@@ -538,7 +561,19 @@ func (r *渲染) 零值(t string) string {
 		case "go":
 			return "nil"
 		default:
-			return "Vec::new()"
+			// Rust 列表类型按元素类型选专用运行时（LList/LFList/LTList/LBList/LRList），
+			// 零值是 `LList::new()` 不是 `Vec::new()`（类型不匹配，E0308）。
+			switch rustType(t) {
+			case "LFList":
+				return "LFList::new()"
+			case "LTList":
+				return "LTList::new()"
+			case "LBList":
+				return "LBList::new()"
+			case "LRList":
+				return "LRList::new()"
+			}
+			return "LList::new()"
 		}
 	}
 	// 带标签类型（§1.8.2.2）：可选/联合/成败在三个后端都是 SOpt 结构体，
@@ -559,6 +594,7 @@ func (r *渲染) 零值(t string) string {
 		}
 		// Rust 的 Bool 存储类型是 i64（见 rustType），零值是 0 不是 false，
 		// 否则 `if rt_err_peek() != 0 { return false; }` 会 E0308（R-SER-426）。
+		// 列表里的布尔用 LBList 存 i64，零值也是 0。
 		if r.语言 == "rust" {
 			return "0"
 		}
@@ -575,6 +611,21 @@ func (r *渲染) 零值(t string) string {
 			return "\"\""
 		default:
 			return "String::new()"
+		}
+	}
+	// 指针零值：Rust 的裸指针不是整数，必须用 `null`（`as` 转换）。
+	// `*mut i64 = 0` 会 E0308（expected `*mut i64`, found `usize`）。
+	if strings.HasPrefix(t, "(ptr ") {
+		内 := strings.TrimSuffix(strings.TrimPrefix(t, "(ptr "), ")")
+		switch r.语言 {
+		case "c":
+			return "NULL"
+		case "go":
+			return "nil"
+		default:
+			// `std::ptr::null::<T>() as *mut T` 产生空指针
+			rt := rustType(内)
+			return fmt.Sprintf("std::ptr::null::<%s>() as *mut %s", rt, rt)
 		}
 	}
 	return "0"
@@ -615,6 +666,10 @@ func (r *渲染) 条件(s string) string {
 				return 全名 + " == 0"
 			}
 			return 全名 + " != 0"
+		}
+		// 比较表达式（`a < b`）天生是 bool，直接返回
+		if 是布尔表达式(名) {
+			return 名
 		}
 	}
 	return s
@@ -701,6 +756,12 @@ var 算符 = map[string]string{
 	"shl": "<<", "shr": ">>", "band": "&", "bor": "|", "bxor": "^",
 	// bnot 是按位取反：三语言符号各不相同（R-SER-130）
 	"bnot": "~",
+	// cmp 运算符（LLVM 的 icmp 操作数）
+	"icmp": "icmp", "fcmp": "fcmp",
+	// 中文运算符（如果三地址层用中文）
+	"加上": "+", "减去": "-", "乘以": "*", "除以": "/",
+	"等于": "==", "不等于": "!=", "大于": ">", "小于": "<",
+	"大于等于": ">=", "小于等于": "<=",
 }
 
 // ---------- 函数体 ----------
@@ -1505,6 +1566,9 @@ func (r *渲染) 发指令(条 指令) {
 		r.发调用(条)
 	case "asm":
 		r.发内联汇编(条.A)
+	default:
+		// 未识别指令类型：不静默丢弃，打注释留痕（§1.4.6 零静默丢弃）
+		r.行(fmt.Sprintf("// [serica] 未识别指令 %q A=%q B=%q", 条.K, 条.A, 条.B))
 	}
 }
 
@@ -1563,6 +1627,12 @@ func 零字面(语言, t string) string {
 			return "rt_empty_text()"
 		case "SList*":
 			return "rt_new_list()"
+		case "SFList*":
+			return "rt_new_flist()"
+		case "STList*":
+			return "rt_new_tlist()"
+		case "SBList*":
+			return "rt_new_blist()"
 		case "SRList*":
 			return "rt_new_rlist()"
 		case "SOpt":
@@ -1583,6 +1653,12 @@ func 零字面(语言, t string) string {
 			return "String::new()"
 		case "LList":
 			return "LList::new()"
+		case "LFList":
+			return "LFList::new()"
+		case "LTList":
+			return "LTList::new()"
+		case "LBList":
+			return "LBList::new()"
 		case "LRList":
 			return "LRList::new()"
 		case "SOpt":
@@ -1737,6 +1813,23 @@ func (r *渲染) 发声明(条 指令) {
 	if len(条.P) == 0 && 值 == "" {
 		值 = 零字面(r.语言, 条.T)
 	}
+	// 赋给小数变量的整数字面量要补 .0（Rust 不做隐式数值转换，E0308）
+	if r.语言 == "rust" && 是纯整数(值) {
+		名 := strings.TrimPrefix(条.A, "env.")
+		if rt, ok := r.变量类型[名]; ok && (rt == "Float64" || rt == "小数") {
+			值 += ".0"
+		}
+	}
+	// 局部变量已在函数入口统一预声明（三地址层把 `let` 的名字记进 f.局部），
+	// 这里只赋值、不能再 `let`，否则「重复声明」编译错误（R-SER-348 同因）。
+	if r.语言 == "rust" {
+		for _, 局 := range r.当前局部 {
+			if 局 == 条.A {
+				r.行(fmt.Sprintf("%s = %s;", 条.A, 值))
+				return
+			}
+		}
+	}
 	switch r.语言 {
 	case "go":
 		vt := goType(条.T)
@@ -1794,11 +1887,13 @@ func 是标识符(v string) bool {
 // 是纯整数 判断字符串是不是纯十进制整数字面量（可带负号）。
 //
 // 是布尔表达式 判断渲染出的表达式顶层是不是比较/逻辑运算（结果是 bool）。
-// Rust 里 Bool 的存储类型是 i64（见 rustType），比较结果要显式转回去。
+// Rust 里 Bool 是原生 bool（见 rustType），比较结果天生是 bool，不需要转。
+// 注意：不能匹配字段访问 `a.b` 或方法调用 `.clone()` 里的 `.`。
 func 是布尔表达式(v string) bool {
 	深度 := 0
 	for i := 0; i < len(v); i++ {
-		switch v[i] {
+		c := v[i]
+		switch c {
 		case '(', '[':
 			深度++
 		case ')', ']':
@@ -1807,7 +1902,11 @@ func 是布尔表达式(v string) bool {
 		if 深度 != 0 {
 			continue
 		}
-		for _, 符 := range []string{"==", "!=", "<=", ">=", "&&", "||", "\u0021", "<", ">"} {
+		// 顶层 `.` 是字段访问或方法调用，不是比较运算符
+		if c == '.' {
+			continue
+		}
+		for _, 符 := range []string{"==", "!=", "<=", ">=", "&&", "||", "!", "<", ">"} {
 			if strings.HasPrefix(v[i:], 符) {
 				return true
 			}
@@ -1984,7 +2083,7 @@ func (r *渲染) 发赋值(条 指令) {
 			// 赋给小数全局/局部的整数字面量要补 .0（Rust 不做隐式数值转换，E0308）
 			if 是纯整数(值) {
 				名 := strings.TrimPrefix(条.A, "env.")
-				if r.变量类型[名] == "Float64" {
+				if rt, ok := r.变量类型[名]; ok && (rt == "Float64" || rt == "小数") {
 					值 += ".0"
 				}
 			}
@@ -2167,7 +2266,23 @@ func (r *渲染) 发调用(条 指令) {
 	case "c":
 		r.行(fmt.Sprintf("%s %s = %s(%s);", cType(条.T), 条.A, 条.B, 实参))
 	default:
-		r.行(fmt.Sprintf("let mut %s: %s = %s(%s);", 条.A, rustType(条.T), 条.B, 实参))
+		rt := rustType(条.T)
+		if rt == "" {
+			rt = "i64"
+		}
+		// 局部变量已在函数入口统一预声明：这里只赋值，不再 `let`。
+		已预 := false
+		for _, 局 := range r.当前局部 {
+			if 局 == 条.A {
+				已预 = true
+				break
+			}
+		}
+		if 已预 {
+			r.行(fmt.Sprintf("%s = %s(%s);", 条.A, 条.B, 实参))
+		} else {
+			r.行(fmt.Sprintf("let mut %s: %s = %s(%s);", 条.A, rt, 条.B, 实参))
+		}
 	}
 }
 
@@ -2224,6 +2339,7 @@ func 渲染Go(p *程序) string {
 			列表全局 = append(列表全局, g.名)
 		}
 		r.行(fmt.Sprintf("var %s %s", g.名, t))
+		r.声明(g.名, g.类型)
 	}
 	// 通道是有界队列（§1.11.5）：Go 直接用带缓冲 channel，容量满时发送阻塞
 	for _, ch := range p.通道 {
@@ -2258,10 +2374,44 @@ func (r *渲染) 发函数体(f *函数程序) {
 	for _, p := range f.参数 {
 		r.当前形参[p.名] = true
 	}
+	// 局部变量在函数入口统一预声明（同 LLVM 的 alloca 模式）：
+	// 三地址层在 `let` 时把名字与类型记进 f.局部，这里按序在函数开头
+	// `let mut 名: 类型 = 零值;`。Rust 的块作用域不允许「块内首次赋值自动声明」，
+	// 不预声明的话块内名字就变成未声明标识符（JS 转换产物大量短变量名命中此坑）。
+	// C/Go 目标忽略 f.局部（C 的声明跟赋值走，Go 的 := 自动推导类型）。
+	if r.语言 == "rust" {
+		r.当前局部 = nil
+		r.当前局部集 = nil
+		r.当前局部类型 = nil
+		for _, 局 := range f.局部 {
+			rt := r.类型(局.类型)
+			if rt == "" {
+				rt = "i64"
+			}
+			r.行(fmt.Sprintf("let mut %s: %s = %s;", 局.名, rt, r.零值(局.类型)))
+			r.声明(局.名, 局.类型)
+			// 同时登记 rust 类型（如 "f64"），供后续 .0 补全与 bool 折回判断
+			if rtRust := rustType(局.类型); rtRust != "" {
+				r.声明(局.名, rtRust)
+			}
+			r.当前局部 = append(r.当前局部, 局.名)
+			if r.当前局部集 == nil {
+				r.当前局部集 = map[string]bool{}
+			}
+			r.当前局部集[局.名] = true
+			if r.当前局部类型 == nil {
+				r.当前局部类型 = map[string]string{}
+			}
+			r.当前局部类型[局.名] = rt
+		}
+	}
 	for _, 条 := range f.指令 {
 		r.发指令(条)
 	}
 	r.当前形参 = 旧
+	r.当前局部 = nil
+	r.当前局部集 = nil
+	r.当前局部类型 = nil
 }
 
 func (r *渲染) 发主程序Go(列表全局 []string) {

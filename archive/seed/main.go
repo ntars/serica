@@ -1047,21 +1047,25 @@ func cmdBuild(args []string) {
 			fmt.Printf("%s: 已生成 WAT（环境边界：无 wat2wasm，二进制需 wabt/binaryen）\n", wat输出)
 			return
 		}
-		// x86_64 目标（macOS arm64 主机）：clang 拒绝 x86 .s 输入（D-0043 环境边界）→ 只出 .s。
-		// CI ubuntu 上有 x86 链接器时走同一 .s 链接。
+		// x86_64 目标：自研汇编器+链接器（判据 3）。
+		// 成功产出 ELF 可执行；失败（指令集不完整等）只出 .s 并记录环境边界。
 		if 目标 == "x86_64" {
-			asm输出 := 输出
-			if !strings.HasSuffix(asm输出, ".s") {
-				asm输出 += ".s"
+			if 错 := nat.SelfLink(源码, 输出, "x86_64"); 错 != nil {
+				asm输出 := 输出
+				if !strings.HasSuffix(asm输出, ".s") {
+					asm输出 += ".s"
+				}
+				if werr := os.WriteFile(asm输出, []byte(源码), 0o644); werr != nil {
+					fmt.Printf("写汇编失败：%v\n", werr)
+					os.Exit(1)
+				}
+				fmt.Printf("%s: 已生成 x86_64 汇编（自研链接：%v；CI ubuntu 补链）\n", asm输出, 错)
+			} else {
+				fmt.Printf("%s: 已生成 x86_64 可执行（自研汇编+链接）\n", 输出)
 			}
-			if err := os.WriteFile(asm输出, []byte(源码), 0o644); err != nil {
-				fmt.Printf("写汇编失败：%v\n", err)
-				os.Exit(1)
-			}
-			fmt.Printf("%s: 已生成 x86_64 汇编（环境边界：arm64 主机无 x86 链接器；CI ubuntu 链接）\n", asm输出)
 			return
 		}
-		// 链接：汇编 + C 运行时（arm64 本机可链）。cc 只当汇编器/编译器用（D-0043）。
+		// 其他目标（arm64/riscv64）：自研链接未覆盖 → 直接 cc（D-0043）。
 		if err := nat.LinkBinary(源码, 输出, 目标); err != nil {
 			fmt.Printf("%v\n", err)
 			os.Exit(1)

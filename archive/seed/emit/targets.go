@@ -353,6 +353,20 @@ func (c *三地址) 发语句(n *sir.Node) error {
 		}
 		c.变量[名] = t
 		c.加(指令{K: "decl", A: 名, B: 值, T: t})
+		// 三地址层让所有后端（含 Rust 渲染器）都能知道这个局部变量的类型，
+		// 在函数入口统一预声明 `let mut 名: 类型 = 零值;`（同 C/LLVM 的 alloca 模式）。
+		// 否则块内首次赋值时渲染器不知道要 `let`，块内名字就变成未声明标识符。
+		// 去重：同名 let 多次出现（`尝试` 段里重复赋值）只声明一次。
+		已登 := false
+		for _, 已 := range c.函.局部 {
+			if 已.名 == 名 {
+				已登 = true
+				break
+			}
+		}
+		if !已登 {
+			c.函.局部 = append(c.函.局部, 字段{名: 名, 类型: t, Key: 名, Type: t})
+		}
 		// 取下标/取字段这类非 call 指令也会抛，光靠 call 后的检查接不住
 		if len(c.try栈) > 0 {
 			c.加(指令{K: "errcheck", T: c.函.结果})
@@ -1868,7 +1882,11 @@ func 提升声明(条 []指令) []指令 {
 		}
 		// 字段访问的初值依赖循环内变量（`学生的三科`），提到函数头就成了空右值：
 		// 提升后 `t2 := ` 是非法代码，故 field 声明留在原位（R-SER-207）
-		if x.K == "decl" && 深 > 0 && x.B != "field" {
+		// 多词 B（如 `env.mu  env.yi`）说明 bin/cmp 表达式的操作数被错误合并，
+		// 提升到函数头就会渲染出 `let mut t75 = env.mu  env.yi;` 的非法代码。
+		// 留在原位让 发声明 在块内处理（块内已有预声明，走赋值分支）。
+		是多词 := strings.Count(x.B, "  ") > 0 || strings.Count(x.B, "\t") > 0
+		if x.K == "decl" && 深 > 0 && x.B != "field" && !是多词 {
 			声明 := 指令{K: "decl", A: x.A, T: x.T}
 			if x.B == "record" {
 				声明.B = x.B
