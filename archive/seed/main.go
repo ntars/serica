@@ -204,14 +204,27 @@ func cmdAST(args []string) {
 		fmt.Fprintf(os.Stderr, "错误：需要指定文件\n")
 		os.Exit(1)
 	}
+	节点 := false
+	var 文件们 []string
+	for _, a := range args {
+		if a == "--kind" {
+			节点 = true
+		} else {
+			文件们 = append(文件们, a)
+		}
+	}
 	fails := 0
-	for _, filename := range args {
+	for _, filename := range 文件们 {
 		article, ok := 解析一篇(filename)
 		if !ok {
 			fails++
 			continue
 		}
-		printAST(article, 0)
+		if 节点 {
+			printNodeIR(article)
+		} else {
+			printAST(article, 0)
+		}
 	}
 	if fails > 0 {
 		os.Exit(1)
@@ -339,9 +352,9 @@ func printAST(article *parse.Article, indent int) {
 
 		case *parse.ThreadSection:
 			fmt.Printf("%s  线程段：\n", prefix)
-			for _, stmt := range s.Body {
-				printStatement(stmt, indent+2)
-			}
+
+		case *parse.CoroutineSection:
+			fmt.Printf("%s  协程段：\n", prefix)
 
 		case *parse.ChannelSection:
 			fmt.Printf("%s  通道段：\n", prefix)
@@ -658,9 +671,239 @@ func exprListToString(exprs []parse.Expr) string {
 	return strings.Join(parts, "、")
 }
 
+// exprToIR 产出节点级 IR（判据 4 两代 IR 逐条对偶，§2.1.1 #2）：
+// 每个节点输出一行 ExprKind 与关键字段，两代编译器产出同构序列即可逐条比对。
+func exprToIR(expr parse.Expr, buf *strings.Builder) {
+	if expr == nil {
+		buf.WriteString("空")
+		return
+	}
+	switch e := expr.(type) {
+	case *parse.NumberLit:
+		buf.WriteString("数字(" + e.Value + ")")
+	case *parse.TextLit:
+		buf.WriteString("文本(" + e.Value + ")")
+	case *parse.CharLit:
+		buf.WriteString("字符(" + string(e.Value) + ")")
+	case *parse.BoolLit:
+		if e.Value {
+			buf.WriteString("真假(真)")
+		} else {
+			buf.WriteString("真假(假)")
+		}
+	case *parse.IdentRef:
+		buf.WriteString("标识符(" + e.Name + ")")
+	case *parse.IndexExpr:
+		buf.WriteString("索引[")
+		exprToIR(e.Target, buf)
+		buf.WriteString(",")
+		exprToIR(e.Index, buf)
+		buf.WriteString("]")
+	case *parse.CallExpr:
+		buf.WriteString("调用(" + e.Name + ",")
+		for i, a := range e.Args {
+			if i > 0 {
+				buf.WriteString(",")
+			}
+			exprToIR(a, buf)
+		}
+		buf.WriteString(")")
+	case *parse.BinaryExpr:
+		buf.WriteString("二元(" + e.Op + ",")
+		exprToIR(e.Left, buf)
+		buf.WriteString(",")
+		exprToIR(e.Right, buf)
+		buf.WriteString(")")
+	case *parse.UnaryExpr:
+		buf.WriteString("一元(" + e.Op + ",")
+		exprToIR(e.Operand, buf)
+		buf.WriteString(")")
+	case *parse.ParenExpr:
+		buf.WriteString("括号(")
+		exprToIR(e.Inner, buf)
+		buf.WriteString(")")
+	case *parse.CastExpr:
+		buf.WriteString("转型(" + e.TypeName + ",")
+		exprToIR(e.Value, buf)
+		buf.WriteString(")")
+	case *parse.AddressExpr:
+		buf.WriteString("地址(")
+		exprToIR(e.Value, buf)
+		buf.WriteString(")")
+	case *parse.DerefExpr:
+		buf.WriteString("取值(")
+		exprToIR(e.Value, buf)
+		buf.WriteString(")")
+	case *parse.FieldExpr:
+		buf.WriteString("字段(")
+		exprToIR(e.Target, buf)
+		buf.WriteString(",的" + e.Field + ")")
+	case *parse.EnumMemberExpr:
+		buf.WriteString("枚举成员(" + e.EnumName + "." + e.Member + ")")
+	case *parse.CollectionExpr:
+		buf.WriteString("集合(" + e.Op + ",")
+		exprToIR(e.Target, buf)
+		for _, a := range e.Args {
+			buf.WriteString(",")
+			exprToIR(a, buf)
+		}
+		buf.WriteString(")")
+	case *parse.LabeledArg:
+		buf.WriteString("标注(" + e.Label + ",")
+		exprToIR(e.Value, buf)
+		buf.WriteString(")")
+	case *parse.ArrayLit:
+		buf.WriteString("数组(" + e.TypeName + ",")
+		exprToIR(e.Len, buf)
+		buf.WriteString(")")
+	case *parse.AllocExpr:
+		if e.Size != nil {
+			buf.WriteString("申请(" + e.TypeName + ",")
+			exprToIR(e.Size, buf)
+			buf.WriteString(")")
+		} else {
+			buf.WriteString("申请(" + e.TypeName + ")")
+		}
+	case *parse.NullLit:
+		buf.WriteString("空值(" + e.TypeName + ")")
+	default:
+		buf.WriteString(e.ExprKind() + "=?")
+	}
+}
+
+// stmtToIR 产出语句级 IR（判据 4 两代 IR 逐条对偶）：每条语句输出一行 StmtKind 与字段。
+func stmtToIR(stmt parse.Statement, buf *strings.Builder, depth int) {
+	if depth > 0 {
+		buf.WriteString(strings.Repeat("  ", depth))
+	}
+	switch s := stmt.(type) {
+	case *parse.AssignStmt:
+		buf.WriteString("赋值(" + s.Target + ",")
+		exprToIR(s.Value, buf)
+		buf.WriteString(")\n")
+	case *parse.IfStmt:
+		buf.WriteString("如果(")
+		exprToIR(s.Condition, buf)
+		buf.WriteString(")\n")
+		for _, st := range s.ThenBody {
+			stmtToIR(st, buf, depth+1)
+		}
+		if len(s.ElseBody) > 0 {
+			buf.WriteString(strings.Repeat("  ", depth))
+			buf.WriteString("否则\n")
+			for _, st := range s.ElseBody {
+				stmtToIR(st, buf, depth+1)
+			}
+		}
+	case *parse.LoopStmt:
+		buf.WriteString("循环\n")
+		for _, st := range s.Body {
+			stmtToIR(st, buf, depth+1)
+		}
+	case *parse.BreakStmt:
+		if s.Kind == "停止" {
+			buf.WriteString("停止循环\n")
+		} else {
+			buf.WriteString("跳过\n")
+		}
+	case *parse.ReturnStmt:
+		if s.Value != nil {
+			buf.WriteString("返回(")
+			exprToIR(s.Value, buf)
+			buf.WriteString(")\n")
+		} else {
+			buf.WriteString("返回\n")
+		}
+	case *parse.ThrowStmt:
+		buf.WriteString("抛出(")
+		exprToIR(s.Value, buf)
+		buf.WriteString(")\n")
+	case *parse.LockStmt:
+		buf.WriteString("加锁(" + s.Name + ")\n")
+	case *parse.UnlockStmt:
+		buf.WriteString("解锁(" + s.Name + ")\n")
+	case *parse.AtomicStmt:
+		buf.WriteString("原子" + s.Op + "(" + s.Name + ",")
+		exprToIR(s.Val, buf)
+		buf.WriteString(")\n")
+	case *parse.ChannelStmt:
+		buf.WriteString(s.Op + "(")
+		exprToIR(s.Value, buf)
+		buf.WriteString("," + s.Ch + ")\n")
+	case *parse.CallStmt:
+		buf.WriteString("调用(" + s.Name + ",")
+		for i, a := range s.Args {
+			if i > 0 {
+				buf.WriteString(",")
+			}
+			exprToIR(a, buf)
+		}
+		buf.WriteString(")\n")
+	case *parse.PrintStmt:
+		buf.WriteString("输出(")
+		for i, v := range s.Values {
+			if i > 0 {
+				buf.WriteString(",")
+			}
+			exprToIR(v, buf)
+		}
+		buf.WriteString(")\n")
+	case *parse.SystemStmt:
+		buf.WriteString("系统(" + s.Op + ",")
+		for i, a := range s.Args {
+			if i > 0 {
+				buf.WriteString(",")
+			}
+			exprToIR(a, buf)
+		}
+		buf.WriteString(")\n")
+	default:
+		buf.WriteString("[未知语句]\n")
+	}
+}
+
+// printNodeIR 递归输出整篇节点级 IR（判据 4 两代 IR 逐条对偶）。
+func printNodeIR(article *parse.Article) {
+	var buf strings.Builder
+	buf.WriteString("文章(" + article.Name + ")\n")
+	for _, section := range article.Sections {
+		buf.WriteString(section.SectionKind() + "段\n")
+		switch s := section.(type) {
+		case *parse.RuleSection:
+			for _, st := range s.Body {
+				stmtToIR(st, &buf, 1)
+			}
+		case *parse.ConstSection:
+			for _, e := range s.Entries {
+				buf.WriteString("  常数(" + e.Name + ",")
+				if e.Value != nil {
+					exprToIR(e.Value, &buf)
+				}
+				buf.WriteString(")\n")
+			}
+		case *parse.SetSection:
+			for _, e := range s.Entries {
+				buf.WriteString("  设定(" + e.Name + ",")
+				if e.TypeRef != "" {
+					buf.WriteString(e.TypeRef)
+				} else {
+					buf.WriteString("空")
+				}
+				buf.WriteString(")\n")
+			}
+		case *parse.ExportSection:
+			for _, n := range s.Names {
+				buf.WriteString("  导出(" + n + ")\n")
+			}
+		}
+	}
+	fmt.Print(buf.String())
+}
+
 // cmdIR 产出 `.sir`（手册 T-M3-02）。用法：serica ir <file> [--layer 2] [-o out.sir]
 func cmdIR(args []string) {
 	层 := 2
+	节点 := false
 	输出 := ""
 	目标 := "llvm-ir"
 	var 文件 string
@@ -669,8 +912,19 @@ func cmdIR(args []string) {
 		case "--layer":
 			if i+1 < len(args) {
 				i++
-				fmt.Sscanf(args[i], "%d", &层)
+				switch args[i] {
+				case "词法", "1", "lexical":
+					层 = 1
+				case "语法", "2", "parse":
+					层 = 2
+				case "三地址", "4", "3addr", "three":
+					层 = 4
+				default:
+					fmt.Sscanf(args[i], "%d", &层)
+				}
 			}
+		case "--kind":
+			节点 = true
 		case "-o", "--output":
 			if i+1 < len(args) {
 				i++
@@ -686,12 +940,17 @@ func cmdIR(args []string) {
 		}
 	}
 	if 文件 == "" {
-		fmt.Println("用法：serica ir <file> [--layer 2] [-o out.sir]")
+		fmt.Println("用法：serica ir <file> [--layer 2] [--kind] [-o out.sir]")
 		os.Exit(2)
 	}
 	文章, ok := 解析一篇(文件)
 	if !ok {
 		os.Exit(1)
+	}
+	// 判据 4 两代 IR 逐条对偶（§2.1.1 #2）：--kind 输出节点级 IR（ExprKind/StmtKind 序列）
+	if 节点 {
+		printNodeIR(文章)
+		return
 	}
 	// 三层 IR 各自可独立导出（手册 §2.2 / 判据 5 / R-SER-04）：
 	//   L1 = Serica AST（本语言自己的树），L2 = .sir，L3 = 目标语言源码
@@ -716,8 +975,25 @@ func cmdIR(args []string) {
 		fmt.Print(源码)
 		return
 	}
-	if 层 != 2 {
-		fmt.Printf("第 %d 层不存在：三层 IR 只有 1（AST）/2（.sir）/3（目标源码）\n", 层)
+	if 层 == 4 {
+		// 三地址 IR（Compile3Addr 指令序列）
+		编译, err := emit.Compile3Addr(模块)
+		if err != nil { fmt.Printf("三地址生成失败：%v\n", err); os.Exit(1) }
+		for _, f := range 编译.Fns {
+			fmt.Printf("(func %s (result %s)\n", f.Name, f.Result)
+			for _, 条 := range f.Insts {
+				参 := ""
+				if 条.ArgA != "" { 参 = 条.ArgA }
+				if 条.ArgB != "" { 参 += " " + 条.ArgB }
+				for _, x := range 条.Args { 参 += " " + x }
+				fmt.Printf("  (%s %s)\n", 条.Op, 参)
+			}
+			fmt.Println(")")
+		}
+		return
+	}
+	if 层 != 2 && 层 != 3 {
+		fmt.Printf("第 %d 层不存在：IR 层 1(AST)/2(.sir)/3(目标源码)/4(三地址)\n", 层)
 		os.Exit(2)
 	}
 	if 错误 := sir.Validate(模块); len(错误) > 0 {
@@ -1066,7 +1342,7 @@ func cmdBuild(args []string) {
 			return
 		}
 		// 其他目标（arm64/riscv64）：自研链接未覆盖 → 直接 cc（D-0043）。
-		if err := nat.LinkBinary(源码, 输出, 目标); err != nil {
+		if err := nat.LinkBinary(源码, 输出, 目标, p.Texts); err != nil {
 			fmt.Printf("%v\n", err)
 			os.Exit(1)
 		}

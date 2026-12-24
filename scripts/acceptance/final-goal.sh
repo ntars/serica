@@ -50,6 +50,9 @@ step "判据3/4 自研零桩" bash scripts/acceptance/selfcontained.sh
 # 自举闭环（§0.3 #4）
 step "自举验证" ./serica selfhost --verify
 
+# 判据 2：词法层对偶 100%（T-M9-01，§2.1.1 #1）——正例 100% 或已登记口径差（R-SER-458）
+step "判据2 词法对偶" bash scripts/acceptance/lexdual.sh
+
 # 词表 / 符号表（判据 3）
 step "词表118" bash scripts/acceptance/wordtable.sh
 

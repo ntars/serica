@@ -54,6 +54,11 @@ type 程序 struct {
 	Rule   *函数程序
 	Sigs   map[string]string
 	外部   map[string]*函数程序 // 一.5.4 FFI：外部函数名 → 签名
+	// 全局文本文表：文本字面量去重登记，textlit 按索引引用（运行时注册表 ABI，
+	// 判据3 文本堆：Mach-O 拒绝 ADRP 到数据段，文本指针改运行时 rt_text_lit(索引) 返回）。
+	文本文表   []string
+	文本文索引 map[string]int
+	Texts    []string // ASCII 导出（nat 后端文本注册表用，与 文本文表 同值）
 }
 
 // 通道字段 是一条通道声明：有界队列，容量 0 表示同步通道。
@@ -169,6 +174,7 @@ func 编译到三地址(root *sir.Node) (*程序, error) {
 	p.Ext = p.外部
 	p.Rule = p.规则
 	p.Sigs = p.签名
+	p.Texts = p.文本文表
 	return p, nil
 }
 
@@ -242,7 +248,7 @@ func (p *程序) 发函数(f *函数, 环境 map[string]string, 实例名 string
 		fp.参数 = append(fp.参数, 字段{名: 参.名, 类型: 替换类型(参.类型, 环境), Key: 参.名, Type: 替换类型(参.类型, 环境)})
 	}
 	p.签名[名] = fp.结果
-	c := &三地址{程: p, 函: fp, 环境: 环境, 变量: map[string]string{}, 常数: p.常数}
+	c := &三地址{程: p, 函: fp, 环境: 环境, 变量: map[string]string{}, 常数: p.常数, 记录别名: map[string]string{}}
 	// 先登记篇级全局，再登记形参：形参在函数作用域内，必须压过同名篇级名。
 	// 反过来的话，`函数：算，参数为乙〈整数〉` 遇到篇里的 `设定：乙〈文本〉`
 	// 会被全局覆盖成 Text，函数体里 `乙加上1` 就生成 `var t string = yi + 1`——
@@ -304,6 +310,11 @@ type 三地址 struct {
 	try栈 []string
 	// 最后值 最近一条表达式语句产出的名字（weak-new；§1.2 无值返回语义）
 	最后值 string
+	// 记录构造槽 最近一次记录字面量构造产生的基槽名。`let 范围 = 点(...)` 时
+	// 让 范围 别名该槽，使 `范围.字段` 能解析到构造槽的字段（判据3 记录 ABI 最小化）。
+	记录构造槽 string
+	// 记录别名 记录变量名 → 记录构造基槽名（field 访问基名追溯用）
+	记录别名 map[string]string
 }
 
 func (c *三地址) 新名() string {
@@ -353,6 +364,11 @@ func (c *三地址) 发语句(n *sir.Node) error {
 		}
 		c.变量[名] = t
 		c.加(指令{K: "decl", A: 名, B: 值, T: t})
+		// 记录别名：`let 范围 = 点(...)` 让 范围 别名该记录构造槽，
+		// 使 `范围.字段` 解析到构造槽的字段（判据3 记录字段访问）。
+		if 值 == c.记录构造槽 && c.记录构造槽 != "" {
+			c.记录别名[名] = c.记录构造槽
+		}
 		// 三地址层让所有后端（含 Rust 渲染器）都能知道这个局部变量的类型，
 		// 在函数入口统一预声明 `let mut 名: 类型 = 零值;`（同 C/LLVM 的 alloca 模式）。
 		// 否则块内首次赋值时渲染器不知道要 `let`，块内名字就变成未声明标识符。
@@ -467,7 +483,11 @@ func (c *三地址) 发语句(n *sir.Node) error {
 		if err != nil {
 			return err
 		}
-		c.加(指令{K: "if", A: 条件})
+		有Else := "no"
+		if 找子句(n, "else") != nil {
+			有Else = "yes"
+		}
+		c.加(指令{K: "if", A: 条件, C: 有Else})
 		if t := 找子句(n, "then"); t != nil {
 			if err := c.发组(t.List[1:]); err != nil {
 				return err
@@ -511,6 +531,25 @@ func (c *三地址) 发语句(n *sir.Node) error {
 		// 字符码点作文本返回值：`返回 换行符`（码点 10）要转成单字符文本（R-SER-129）
 		if c.函.结果 == "Text" || c.函.结果 == "文本" {
 			v = c.文本化实参(v)
+		}
+		// 记录结果值模型（判据3 记录 ABI 值模型重写）：栈基址不能跨函数，return 记录展开
+		// 为各字段值（多返回值 P），调用方收进 结果变量.字段 槽。仅当结果是已登记记录类型。
+		if 表, ok := c.程.记录[c.函.结果]; ok && len(表) > 0 {
+			字段值 := make([]string, 0, len(表))
+			能展 := true
+			for _, 字 := range 表 {
+				字段节点 := &sir.Node{List: []*sir.Node{{Atom: "field"}, {Atom: v}, {Atom: 字.名}}}
+				fv, err := c.表达式(字段节点)
+				if err != nil {
+					能展 = false
+					break
+				}
+				字段值 = append(字段值, fv)
+			}
+			if 能展 && len(字段值) > 0 {
+				c.加(指令{K: "ret", T: c.函.结果, P: 字段值})
+				return nil
+			}
 		}
 		c.加(指令{K: "ret", A: v, T: c.函.结果})
 	case "weak-new":
@@ -781,7 +820,17 @@ func (c *三地址) 表达式(n *sir.Node) (string, error) {
 	}
 	if n.Str {
 		名 := c.新名()
-		c.加(指令{K: "textlit", A: 名, B: n.Atom})
+		// 文本字面量登记到全局文本文表（去重），textlit 按索引引用（运行时注册表 ABI）。
+		if c.程.文本文索引 == nil {
+			c.程.文本文索引 = map[string]int{}
+		}
+		索引, 有 := c.程.文本文索引[n.Atom]
+		if !有 {
+			索引 = len(c.程.文本文表)
+			c.程.文本文表 = append(c.程.文本文表, n.Atom)
+			c.程.文本文索引[n.Atom] = 索引
+		}
+		c.加(指令{K: "textlit", A: 名, B: strconv.Itoa(索引), T: "Text"})
 		return 名, nil
 	}
 	if n.Atom != "" {
@@ -945,6 +994,14 @@ func (c *三地址) 表达式(n *sir.Node) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		// 记录别名追溯：`范围.字段` 中 范围 别名记录构造槽，字段读构造槽的字段
+		// （同函数内记录构造 + 字段访问；跨函数记录需完整 ABI）。
+		// 无条件查别名（变量表达式返回自身名，基==基名，不能用 != 判）。
+		if 基名 := n.List[1].Atom; len(n.List[1].List) == 0 {
+			if 构造, ok := c.记录别名[基名]; ok {
+				基 = 构造
+			}
+		}
 		名 := c.新名()
 		字段类型 := "Int64"
 		基类型 := ""
@@ -956,7 +1013,7 @@ func (c *三地址) 表达式(n *sir.Node) (string, error) {
 				字段类型 = f.类型
 			}
 		}
-		c.加(指令{K: "decl", A: 名, B: "field", T: 字段类型, C: 基 + "." + n.List[2].Atom})
+		c.加(指令{K: "decl", A: 名, B: "field", T: 字段类型, C: 基 + "." + n.List[2].Atom, Type: 基类型})
 		c.函.指令[len(c.函.指令)-1].C = 基 + "." + n.List[2].Atom
 		return 名, nil
 	case "list-literal":
@@ -1370,6 +1427,28 @@ func (c *三地址) 调用(n *sir.Node, 要值 bool) (string, error) {
 	}
 	var 已发 []string
 	for _, 参 := range 实参 {
+		// 记录实参值传递（判据3 记录 ABI 值模型）：栈基址不能跨函数，把记录实参展开为
+		// 各字段值（按记录表顺序），被调方 prologue 收进 参.Key.字段 槽。仅当实参是已登记记录变量。
+		已展开 := false
+		if 参名 := 参.Atom; len(参.List) == 0 {
+			类型 := c.变量[参名]
+			if 类型 != "" {
+				if 表, ok := c.程.记录[类型]; ok && len(表) > 0 {
+					for _, 字 := range 表 {
+						字段节点 := &sir.Node{List: []*sir.Node{{Atom: "field"}, {Atom: 参名}, {Atom: 字.名}}}
+						字段值, err := c.表达式(字段节点)
+						if err != nil {
+							return "", err
+						}
+						已发 = append(已发, 字段值)
+					}
+					已展开 = true
+				}
+			}
+		}
+		if 已展开 {
+			continue
+		}
 		v, err := c.表达式(参)
 		if err != nil {
 			return "", err
@@ -1577,6 +1656,7 @@ func (c *三地址) 调用(n *sir.Node, 要值 bool) (string, error) {
 	// 记录构造
 	if _, ok := c.程.记录[名]; ok {
 		槽 := c.新名()
+		c.记录构造槽 = 槽
 		c.加(指令{K: "decl", A: 槽, B: "record", T: 名})
 		for i, 参 := range 实参 {
 			if len(参.List) < 3 || 参.List[0].Atom != "labeled" || i >= len(已发) {

@@ -7,6 +7,7 @@ package nat
 import (
 	"fmt"
 	"runtime"
+	"strconv"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -21,12 +22,18 @@ type 指令 = emit.Inst
 // 函数 是一个函数的三地址形态（本地包装，能定义方法）。
 type 函数 struct {
 	*emit.FuncProgram
-	帧大小 int
+	帧大小   int
+	记录表   map[string][]emit.Field // 模块记录表引用（记录内存 ABI 字段序查询用）
+	记录池基 map[string]int          // 记录槽 → 静态池模块偏移（跨函数共享）
+	记录槽型 map[string]string       // 记录槽名 → 记录类型（字段序查询用；decl record 时登记）
+	变量     map[string]string       // 变量/临时名 → 类型（记录赋值字段同步用）
+	文本比较号 int                  // 文本比较 teq/tne 标签独立计数器（不占 if/loop 标签栈）
 }
 
 // 模块 是整模块的三地址形态（本地包装，能定义方法）。
 type 模块 struct {
 	*emit.Program
+	记录池偏移 int // 静态记录池分配偏移（跨函数共享，arm64 记录内存 ABI）
 }
 
 // Compile 把 SIR 模块落成三地址指令序列（D-0003：.sir 为输入）。
@@ -285,6 +292,22 @@ func (f *函数) 发指令X86(b *strings.Builder, 条 *指令, i int, 寄存器�
 		}
 	case "bin":
 		操作符 := 条.ArgB
+		// 单操作数一元运算（取反→bnot、负→neg）
+		if 操作符 == "bnot" || 操作符 == "neg" {
+			if len(条.Args) < 1 {
+				fmt.Fprintf(b, "  /* unimpl bin: %s */\n", 操作符)
+				break
+			}
+			单 := f.寻址X86(条.Args[0], 寄存器映射, 槽位)
+			fmt.Fprintf(b, "  movq %s, %%rax\n", 单)
+			if 操作符 == "bnot" {
+				b.WriteString("  notq %%rax\n")
+			} else {
+				b.WriteString("  negq %%rax\n")
+			}
+			fmt.Fprintf(b, "  movq %%rax, %s\n", f.寻址X86(条.ArgA, 寄存器映射, 槽位))
+			break
+		}
 		if len(条.Args) < 2 {
 			fmt.Fprintf(b, "  /* unimpl bin: %s */\n", 操作符)
 			break
@@ -439,17 +462,88 @@ func (f *函数) 寻址X86(操作数 string, 寄存器映射 map[string]string, 
 
 // 汇编ARM64 把三地址程序落成 arm64 汇编（AAPCS64 + linear-scan）。
 func (p *模块) 汇编ARM64() (string, error) {
+	// 静态记录池：跨函数共享（栈上记录在函数返回后失效，跨函数记录读悬空指针）。
+	// 每个 `decl A, record` 分配 字段数×8 字节；池符号 _serica_rec_pool 在 .bss。
+	函数们 := make([]*函数, len(p.Fns))
+	for i, f0 := range p.Fns {
+		函数们[i] = &函数{FuncProgram: f0, 记录表: p.Recs, 记录池基: map[string]int{}, 记录槽型: map[string]string{}, 变量: map[string]string{}}
+	}
+	for _, f := range 函数们 {
+		// 每函数独立分配记录区偏移（栈上模型；模块级 .bss 池被 ADRP 限制放弃）。
+		// 先给记录参数副本区留位（浅拷贝），decl record 记录区在其后。
+		参数区 := 0
+		for _, 参 := range f.Params {
+			if 表, ok := f.记录表[参.Type]; ok && len(表) > 0 {
+				参数区 += ((len(表) * 8) + 15) &^ 15
+			}
+		}
+		游标 := 参数区
+		for _, 条 := range f.Insts {
+			if 条.K != "decl" || 条.B != "record" {
+				continue
+			}
+			if _, 有 := f.记录池基[条.A]; 有 {
+				continue
+			}
+			字段数 := 8
+			if 表, ok := f.记录表[条.T]; ok && len(表) > 0 {
+				字段数 = len(表) * 8
+			} else if 表, ok := f.记录表[条.B]; ok && len(表) > 0 {
+				字段数 = len(表) * 8
+			}
+			f.记录池基[条.A] = 游标
+			游标 += (字段数 + 15) &^ 15
+		}
+		// 数组区：arr-lit 构造分配栈数组区（元素数×8），基址存 A 槽。
+		for _, 条 := range f.Insts {
+			if 条.K != "arr-lit" {
+				continue
+			}
+			if _, 有 := f.记录池基[条.A]; 有 {
+				continue
+			}
+			元素数 := 8
+			if _, 长, ok := 数组形状(条.T); ok && 长 != "" {
+				if n, err := strconv.Atoi(长); err == nil && n > 0 {
+					元素数 = n * 8
+				}
+			} else if _, 长, ok := 数组形状(条.B); ok && 长 != "" {
+				if n, err := strconv.Atoi(长); err == nil && n > 0 {
+					元素数 = n * 8
+				}
+			}
+			f.记录池基[条.A] = 游标
+			游标 += (元素数 + 15) &^ 15
+		}
+	}
+
 	var b strings.Builder
 	b.WriteString("# Serica 自研后端 arm64 汇编（D-0003）\n.text\n")
-	for _, f0 := range p.Fns {
-		f := &函数{FuncProgram: f0}
+	for _, f := range 函数们 {
 		if f.IsExt {
 			fmt.Fprintf(&b, ".globl _%s\n_%s:\n  mov x0, #0\n  ret\n", f.Name, f.Name)
 			continue
 		}
 		f.发ARM64(&b)
 	}
-	b.WriteString("\n.globl _main\n_main:\n  sub sp, sp, #32\n  stp x29, x30, [sp, #16]\n  add x29, sp, #16\n  bl _rule\n  bl _rt_print_i64\n  ldp x29, x30, [sp, #16]\n  add sp, sp, #32\n  ret\n")
+	// main 包装：按 rule 结果类型选打印函数（Float64 用 rt_print_f64，值在 x0 位模式需 fmov 到 d0）。
+	打印 := "rt_print_i64"
+	浮点结果 := false
+	for _, f := range 函数们 {
+		if f.Name == "rule" && f.Result == "Float64" {
+			打印 = "rt_print_f64"
+			浮点结果 = true
+		}
+		if f.Name == "rule" && f.Result == "Text" {
+			打印 = "rt_print_textln"
+		}
+	}
+	if 浮点结果 {
+		b.WriteString("\n.globl _main\n_main:\n  sub sp, sp, #32\n  stp x29, x30, [sp, #16]\n  add x29, sp, #16\n  bl _rule\n  fmov d0, x0\n  bl _rt_print_f64\n  ldp x29, x30, [sp, #16]\n  add sp, sp, #32\n  ret\n")
+	} else {
+		b.WriteString(fmt.Sprintf("\n.globl _main\n_main:\n  sub sp, sp, #32\n  stp x29, x30, [sp, #16]\n  add x29, sp, #16\n  bl _rule\n  bl _%s\n  ldp x29, x30, [sp, #16]\n  add sp, sp, #32\n  ret\n", 打印))
+	}
+	// 记录/数组用栈上基址（Mach-O 拒绝 ADRP 到 .bss 数据段），无静态池发射。
 	// 运行时符号在 runtime.c 里提供（cc -c 编译成 runtime.o 一起链接）。
 	// 这里不再写 stub——stub 的 mov x0,#0 会被链接器优先，盖掉真运行时。
 	return b.String(), nil

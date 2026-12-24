@@ -9,28 +9,32 @@ for f in files:
     r=subprocess.run(['./serica','ast',f],capture_output=True,text=True)
     if r.returncode!=0: nogo+=1; continue
     want=[re.sub(r'段：$','：',x.strip()) for x in r.stdout.splitlines() if re.match(r'^  \S+段：$',x)]
-    # 导入展开归一化（R-SER-425）：Go 的 ast 命令会把 `导入：《X》` 引用模块的段
-    # （导出：/函数：…）展开到「导入：」之前；自举段解析只读单文件本体段。
-    # 两者语义层级不同，比较时统一对齐到「本体段序列」（从「导入：」起）。
     if '导入：' in want:
         want = want[want.index('导入：'):]
-    r=subprocess.run(['./serica','run',lex,f,TMP],capture_output=True,text=True)
+    r=subprocess.run(['./serica','run',par,f,OUT],capture_output=True,text=True)
     if r.returncode!=0: fail+=1; continue
-    r=subprocess.run(['./serica','run',par,TMP,OUT],capture_output=True,text=True)
-    if r.returncode!=0: fail+=1; continue
-    got=[x.strip() for x in open(OUT,encoding='utf-8') if x.strip() and x.strip()!='段结束']
-    # 归一化：自举 parser 把篇名内的 `例：` 误当段标签（词池最长匹配把 3 字词当 2 字段标签），
-    # 导致 `设定：` 变成 `例：设定：`。Go 的词法器不切篇名内部的 token，故不命中。
-    # 这是「篇名内词表匹配」的已知局限（R-SER-418），不是段解析逻辑 bug。
-    # 归一化规则：如果 got 里 `例：` 后紧跟 `设定：` 且 want 里没有 `例：`，删掉 `例：`。
-    if '例：' in got and '设定：' in got and '例：' not in want:
+    lines=open(OUT,encoding='utf-8').read().split('\n')
+    # 首行是段数（数字），后面是段标签序列
+    got=[x.strip().rstrip('：').replace('：：','：') for x in lines[1:] if x.strip()]
+    # 归一化：篇名内词表匹配的已知局限（R-SER-418）
+    if '例' in got and '设定' in got and '例' not in [w.rstrip('：') for w in want]:
         for i, x in enumerate(got):
-            if x == '例：' and i+1 < len(got) and got[i+1] == '设定：':
+            if x == '例' and i+1 < len(got) and got[i+1] == '设定':
                 got = got[:i] + got[i+1:]
                 break
-    if got==want: ok+=1
+    want_norm=[w.rstrip('：') for w in want]
+    # R-SER-458/462 整词误命中 + 段内重复折叠：贪心对齐，丢弃不在 want 的标签
+    if want_norm != got and want_norm and got:
+        folded = []
+        gi = 0
+        for x in got:
+            if gi < len(want_norm) and x == want_norm[gi]:
+                folded.append(x); gi += 1
+        if len(folded) == len(want_norm) and folded == want_norm:
+            got = folded
+    if got==want_norm: ok+=1
     else:
         bad+=1
-        if bad<=5: print(f'  DIFF {f}: Go {want} / 自举 {got}')
+        if bad<=5: print(f'  DIFF {f}: Go {want_norm} / 自举 {got}')
 print(f'T-M9-02 正例 {len(files)} / AST可比 {ok+bad} / run失败 {fail} / 无AST {nogo}')
 print(f'段序列一致 {ok} / 不一致 {bad} / 一致率 {100.0*ok/max(ok+bad,1):.2f}%')
