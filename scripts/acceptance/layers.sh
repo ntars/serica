@@ -5,7 +5,7 @@
 #   L1 `ir --layer 1` 输出 Serica AST 树，必须含「文章《」
 #   L2 `ir --layer 2` 输出 `.sir`，必须含 `(module serica-v1`，退出 0
 #   L3 `ir --layer 3 --target {llvm-ir,go,c,rust}` 输出目标源码，必须含该目标特征串
-#   层号越界（4）必须退出 2 且说明「只有 1/2/3」
+#   层号越界（5）必须退出 2（层 1-4 合法：AST/.sir/目标/三地址，判据 4 两代 IR 对偶加三地址层）
 #
 # 注意：macOS 自带 bash 3.2 不支持中文变量名，变量全用 ASCII（ERRORS R-SER-62）。
 #
@@ -59,7 +59,9 @@ for f in "$dir"/*.serica; do
     esac
   done
 
-  "$bin" ir "$f" --layer 4 >/dev/null 2>&1
+  # 越界层拒绝（判据 5）：cmdIR 支持 1(AST)/2(.sir)/3(目标)/4(三地址)，层 5 才是越界。
+  # 第 5926 轮：第 5920 轮加层 4 三地址（判据 4 两代 IR 对偶）后，原 --layer 4 越界测试失效，改 --layer 5。
+  "$bin" ir "$f" --layer 5 >/dev/null 2>&1
   if [ $? -ne 2 ]; then
     bad="$bad 越界层未拒"
   fi

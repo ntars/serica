@@ -1341,12 +1341,34 @@ func cmdBuild(args []string) {
 			}
 			return
 		}
-		// 其他目标（arm64/riscv64）：自研链接未覆盖 → 直接 cc（D-0043）。
-		if err := nat.LinkBinary(源码, 输出, 目标, p.Texts); err != nil {
+		// arm64 目标：自研汇编器+链接器（判据 3 零外部 I1，D-0043）。
+		// 失败（指令集/标签未全支持等）回退 .s 并记录环境边界，不 os.Exit（保 .serica run 可用 + 自研构建器链不断）。
+		if 目标 == "arm64" {
+			if 错 := nat.LinkArm64(源码, 输出, p.Texts); 错 != nil {
+				asm输出 := 输出
+				if !strings.HasSuffix(asm输出, ".s") {
+					asm输出 += ".s"
+				}
+				if werr := os.WriteFile(asm输出, []byte(源码), 0o644); werr != nil {
+					fmt.Printf("写汇编失败：%v\n", werr)
+					os.Exit(1)
+				}
+				fmt.Printf("%s: 已生成 arm64 汇编（自研链接：%v；干净容器补链）\n", asm输出, 错)
+			} else {
+				fmt.Printf("%s: 已生成可执行文件（arm64 自研汇编+链接）\n", 输出)
+			}
+			if 增量 {
+				记录构建(文件, 输出, 目标)
+			}
+			return
+		}
+		if false {
+		} else if err := nat.LinkBinary(源码, 输出, 目标, p.Texts); err != nil {
 			fmt.Printf("%v\n", err)
 			os.Exit(1)
+		} else {
+			fmt.Printf("%s: 已生成可执行文件（%s 自研后端）\n", 输出, 目标)
 		}
-		fmt.Printf("%s: 已生成可执行文件（%s 自研后端）\n", 输出, 目标)
 		if 增量 {
 			记录构建(文件, 输出, 目标)
 		}

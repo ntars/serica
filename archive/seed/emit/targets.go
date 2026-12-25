@@ -245,7 +245,8 @@ func (p *程序) 发函数(f *函数, 环境 map[string]string, 实例名 string
 	}
 	fp := &函数程序{名: 名, 结果: 替换类型(f.结果, 环境)}
 	for _, 参 := range f.参数 {
-		fp.参数 = append(fp.参数, 字段{名: 参.名, 类型: 替换类型(参.类型, 环境), Key: 参.名, Type: 替换类型(参.类型, 环境)})
+		类型 := 替换类型(参.类型, 环境)
+		fp.参数 = append(fp.参数, 字段{名: 参.名, 类型: 类型, Key: 参.名, Type: 类型})
 	}
 	p.签名[名] = fp.结果
 	c := &三地址{程: p, 函: fp, 环境: 环境, 变量: map[string]string{}, 常数: p.常数, 记录别名: map[string]string{}}
@@ -532,25 +533,9 @@ func (c *三地址) 发语句(n *sir.Node) error {
 		if c.函.结果 == "Text" || c.函.结果 == "文本" {
 			v = c.文本化实参(v)
 		}
-		// 记录结果值模型（判据3 记录 ABI 值模型重写）：栈基址不能跨函数，return 记录展开
-		// 为各字段值（多返回值 P），调用方收进 结果变量.字段 槽。仅当结果是已登记记录类型。
-		if 表, ok := c.程.记录[c.函.结果]; ok && len(表) > 0 {
-			字段值 := make([]string, 0, len(表))
-			能展 := true
-			for _, 字 := range 表 {
-				字段节点 := &sir.Node{List: []*sir.Node{{Atom: "field"}, {Atom: v}, {Atom: 字.名}}}
-				fv, err := c.表达式(字段节点)
-				if err != nil {
-					能展 = false
-					break
-				}
-				字段值 = append(字段值, fv)
-			}
-			if 能展 && len(字段值) > 0 {
-				c.加(指令{K: "ret", T: c.函.结果, P: 字段值})
-				return nil
-			}
-		}
+		// 第 6041 轮修：记录返回直接返回整个记录值（A: v），不展开成字段值——与调用点传整个记录
+		// 对偶（修泛型记录无约束：原 return 展开字段值 → rust `return .clone()` 空 / go 参数数不匹配）。
+		// 记录是值类型（go/c/rust 结构体、LLVM 记录槽），整值返回后调用点 `结果 = 返回值` 直接收。
 		c.加(指令{K: "ret", A: v, T: c.函.结果})
 	case "weak-new":
 		// 弱引用【甲】（§1.10.3 / 一.1.1 #1）：不 retain，值是内部引用本身。
@@ -1427,28 +1412,8 @@ func (c *三地址) 调用(n *sir.Node, 要值 bool) (string, error) {
 	}
 	var 已发 []string
 	for _, 参 := range 实参 {
-		// 记录实参值传递（判据3 记录 ABI 值模型）：栈基址不能跨函数，把记录实参展开为
-		// 各字段值（按记录表顺序），被调方 prologue 收进 参.Key.字段 槽。仅当实参是已登记记录变量。
-		已展开 := false
-		if 参名 := 参.Atom; len(参.List) == 0 {
-			类型 := c.变量[参名]
-			if 类型 != "" {
-				if 表, ok := c.程.记录[类型]; ok && len(表) > 0 {
-					for _, 字 := range 表 {
-						字段节点 := &sir.Node{List: []*sir.Node{{Atom: "field"}, {Atom: 参名}, {Atom: 字.名}}}
-						字段值, err := c.表达式(字段节点)
-						if err != nil {
-							return "", err
-						}
-						已发 = append(已发, 字段值)
-					}
-					已展开 = true
-				}
-			}
-		}
-		if 已展开 {
-			continue
-		}
+		// 第 6041 轮修：记录实参直接传整个记录变量（值类型），不展开成字段值——与定义体记录参数
+		// 对偶（修泛型记录无约束：原展开成字段值 → 调用 4 字段 vs 定义 2 记录参数不匹配）。
 		v, err := c.表达式(参)
 		if err != nil {
 			return "", err

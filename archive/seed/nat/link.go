@@ -39,7 +39,7 @@ func 生成文本注册表(表 []string) string {
 		b.WriteString(fmt.Sprintf("\t%s,\n", C字符串(t)))
 	}
 	b.WriteString("};\n")
-	b.WriteString(fmt.Sprintf("const char *rt_text_lit(int i) { if (i < 0 || i >= %d) return \"\"; return rt_txt_表[i]; }\n", len(表)))
+	b.WriteString(fmt.Sprintf("static char rt_lit_empty[1] = {0};\nconst char *rt_text_lit(int i) { if (i < 0 || i >= %d) return rt_lit_empty; return rt_txt_表[i]; }\n", len(表)))
 	return b.String()
 }
 
@@ -108,7 +108,7 @@ func LinkBinary(源码, 输出, 目标 string, 文本文表 []string) error {
 		return fmt.Errorf("汇编失败：%v", err)
 	}
 	// C 运行时 → 目标代码（-x c 强制按 C 处理；-c 只编译不链接）。
-	编C := exec.Command(cc, "-O1", "-x", "c", "-c", 运行时路径, "-o", 运行时O)
+	编C := exec.Command(cc, "-O0", "-x", "c", "-c", 运行时路径, "-o", 运行时O)
 	编C.Stderr = os.Stderr
 	if err := 编C.Run(); err != nil {
 		return fmt.Errorf("编运行时失败：%v", err)

@@ -284,6 +284,23 @@ func c数组名(元素, 长 string) string {
 }
 
 func rustType(t string) string {
+	// LLVM 指针类型 → Rust 指针（第 5928 轮，rust 目标 `let mut t3: i8*` 非法类型修）：
+	// SIR 文本类型映射到 LLVM i8*，rust 后端需 *mut i8。
+	if s := strings.TrimSpace(t); strings.HasSuffix(s, "*") && s != "*" {
+		内 := strings.TrimSuffix(s, "*")
+		switch 内 {
+		case "i8":
+			return "*mut i8"
+		case "i64":
+			return "*mut i64"
+		case "i32":
+			return "*mut i32"
+		case "i1":
+			return "*mut i8" // 布尔指针（i1 在 rust 无指针，退化 i8）
+		default:
+			return "*mut " + 内
+		}
+	}
 	// §1.15 易变〈T〉：值表示不变（R-SER-365）
 	if 内, ok := 单参型(t, "mut"); ok {
 		return rustType(内)
@@ -333,7 +350,12 @@ func rustType(t string) string {
 		return "f32"
 	case "Bool", "真假":
 		return "i64" // 布尔列表元素存为 int64 (0/1)，与整数列表复用槽位
+	case "i1":
+		return "bool" // LLVM 布尔 → Rust bool（第 5928 轮，rust 异常预声明 `let t: i1` 非法修）
 	case "Text", "文本":
+		// rust 文本 = String（第 5947 轮，rust 泛型取首 rustc 类型系统修）：
+		// LLVM 后端文本 = i8*（SText 指针）；rust 后端文本 = String（rt_raise(&t3) 需 &String，
+		// i8* 非法 rust 类型致 `found *` 错）。判据 4 两代 IR 对偶 + §2.1 rustc 类型系统深层。
 		return "String"
 	case "Unit", "空":
 		return ""
@@ -762,6 +784,8 @@ var 算符 = map[string]string{
 	"加上": "+", "减去": "-", "乘以": "*", "除以": "/",
 	"等于": "==", "不等于": "!=", "大于": ">", "小于": "<",
 	"大于等于": ">=", "小于等于": "<=",
+	// 布尔逻辑（|/& 对 i1 整数运算，Bool 存储 1/0；或 且 中文）
+	"或者": "|", "并且": "&",
 }
 
 // ---------- 函数体 ----------
@@ -1356,7 +1380,30 @@ func (r *渲染) 发指令(条 指令) {
 			r.发声明(指令{K: "decl", A: 条.A, B: 表达, T: 条.T})
 		}
 	case "textlit":
-		r.发声明(指令{K: "decl", A: 条.A, B: r.转字面(条.B), T: "Text"})
+		// 第 6039 轮修：textlit 的 B 是文本文表索引，不是文本内容。Go/Rust 后端文本是值类型
+		//（string/String），可直接写字面量——把索引映射到文本文表实际字符串再包引号（修「第一版」
+		// 被渲染成 "0" 的文本赋值 MISMATCH）。C/LLVM 后端文本是 SText* 指针，用 rt_text_lit(索引)
+		// 运行时查表（保持原索引引用）。
+		switch r.语言 {
+		case "go", "rust":
+			内容 := 条.B
+			if i, err := strconv.Atoi(条.B); err == nil && i >= 0 && i < len(r.程.文本文表) {
+				内容 = r.程.文本文表[i]
+			}
+			r.发声明(指令{K: "decl", A: 条.A, B: r.转字面(内容), T: "Text"})
+		case "c":
+			// C 后端文本是 SText* 指针：textlit 索引映射到文表内容，用 rt_text_lit("内容") 查表
+			// （修「第一版」渲染成 SText* t2 = 1 的 int-指针转换 BUILD_FAIL）。
+			内容 := 条.B
+			if i, err := strconv.Atoi(条.B); err == nil && i >= 0 && i < len(r.程.文本文表) {
+				内容 = r.转字面(r.程.文本文表[i])
+			} else {
+				内容 = r.转字面(内容)
+			}
+			r.发声明(指令{K: "decl", A: 条.A, B: "rt_text_lit(" + 内容 + ")", T: "Text"})
+		default:
+			r.发声明(指令{K: "decl", A: 条.A, B: 条.B, T: "Text"})
+		}
 	case "cast":
 		达 := r.转换达(条.T, 条.C, 条.B)
 		r.发声明(指令{K: "decl", A: 条.A, B: 达, T: 条.C})

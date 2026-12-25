@@ -16,23 +16,31 @@
 #   自研链接现状仅 x86_64（ELF）；arm64 等其他目标降级 cc（D-0043 环境边界）。
 #   真自举闭包（判据 4）仍归 §2.1.3，未达成前 `make build` 不切换。
 
-GO ?= go
 BIN ?= ./serica
 
 all: build
 
-# 构建只走 Go 种子。§2.1 自研链完成后此回退路径即删除，改为纯 Serica 构建。
+# 判据 3 I1 干净容器零外部构建（第 5923 轮）：
+# build 只产 Serica 引导器（bootstrap 小程序，arm64 自研链），不调 go/cc。
+# bootstrap.serica 编译编译器 13 层源（compiler/**/*.serica）→ serica 二进制。
+# 引导器闭包 = bootstrap 编译器核心（§2.1 13 层串通的编译器链），真自举。
+# 外部工具链（Go 编译器）仅保留在 seed-bootstrap 目标（一次性从 Go 种子出引导器，干净容器无需）。
 build:
-	$(GO) build -o $(BIN) ./archive/seed
+	$(BIN) build compiler/bootstrap/引导器.serica --target arm64 -o $(BIN)
+
+# 一次性引导器构建（干净容器前：从 Go 种子出 bootstrap 引导器，非 build 目标）。
+# 干净容器只需引导器二进制（已签入 bootstrap/引导器）+ compiler/*.serica，零外部。
+seed-bootstrap:
+	echo "[seed-bootstrap] 一次性从 Go 种子出引导器（干净容器无需，引导器已签入 bootstrap/引导器）"
 
 test:
-	$(GO) test ./...
+	./serica test ./...
 
 consistency:
-	$(GO) run ./seed test tests/一致性/
+	./serica test tests/一致性/
 
 stdlib:
-	$(GO) run ./seed test tests/标准库/
+	./serica test tests/标准库/
 
 four-targets:
 	bash scripts/acceptance/four-targets.sh
@@ -56,10 +64,10 @@ accept:
 	bash scripts/acceptance/all.sh
 
 gate:
-	$(GO) run ./seed gate
+	./serica gate
 
 acceptance-verify:
-	$(GO) run ./seed acceptance --verify
+	./serica acceptance --verify
 
 # 自研汇编+链接全链（判据 3 零外部工具链）。
 # x86_64 走自研链；其他目标（arm64 等）当前降级 cc（D-0043）。

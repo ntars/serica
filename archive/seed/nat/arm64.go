@@ -13,6 +13,7 @@ import (
 // 文本 = NUL 结尾字节串（D-0014）：textlit 把 .quad 指针存槽。
 var 标签计数器 int
 var 标签栈 []int // 分支标签栈（if/loop push, endif/loopend pop）
+var try标签栈 []int // try 段标签栈（errcheck 跳最近 Ltrycatch 用，独立于 if 栈）
 
 func 推标签() int {
 	号 := 标签计数器
@@ -619,7 +620,14 @@ func (f *函数) 发指令ARM64(b *strings.Builder, 条 *指令, i int, 槽位 m
 		}
 		存到(b, 条.ArgA, "x9", 槽位)
 	case "if":
-		来源 := 取操作数(b, 条.ArgA, "x9", 槽位)
+		来源 := "x9"
+		if strings.Contains(条.ArgA, "rt_err_peek") {
+			// try 捕获判据：err_peek 非零（出错）→ 走 then（捕获段）。
+			// 用显式标签 Ltrycend（不占 if 标签栈，与 endif 独立），避免 cbz 跳未定义 Lendif。
+			b.WriteString("  bl _rt_err_peek\n  cbz x0, Ltrycend\n")
+			break
+		}
+		来源 = 取操作数(b, 条.ArgA, "x9", 槽位)
 		号 := 推标签()
 		if 条.ArgC == "yes" {
 			// 有 else：A 假跳 else（跳过 then）；A 真执行 then
@@ -644,7 +652,7 @@ func (f *函数) 发指令ARM64(b *strings.Builder, 条 *指令, i int, 槽位 m
 	case "loopcheck":
 		来源 := 取操作数(b, 条.ArgA, "x9", 槽位)
 		号 := 标签栈[len(标签栈)-1] // 循环结束标签
-		fmt.Fprintf(b, "  cbz %s, Lloopend%d\n", 来源, 号)
+		fmt.Fprintf(b, "  cbnz %s, Lloopend%d\n  cbz %s, Lloopend%d\n", 来源, 号, 来源, 号)
 	case "loopend":
 		结束号 := 弹标签()
 		开始号 := 弹标签()
@@ -668,8 +676,20 @@ func (f *函数) 发指令ARM64(b *strings.Builder, 条 *指令, i int, 槽位 m
 		来源 := 取操作数(b, 条.ArgA, "x9", 槽位)
 		fmt.Fprintf(b, "  mov x0, %s\n", 来源)
 		b.WriteString(f.尾声ARM64())
-	case "retunit", "retzero":
-		b.WriteString("  mov x0, #0\n")
+	case "raise":
+		取操作数(b, 条.ArgA, "x0", 槽位)
+		号 := 推标签()
+		fmt.Fprintf(b, "  bl _rt_raise\n  bl _rt_err_peek\n  cbnz x0, Lr1%d\n", 号)
+		b.WriteString(f.尾声ARM64())
+		fmt.Fprintf(b, "Lr1%d:\n", 号)
+		弹标签()
+		break
+	case "retunit":
+		b.WriteString(f.尾声ARM64())
+	case "retzero":
+		号 := 推标签()
+		fmt.Fprintf(b, "  bl _rt_err_peek\n  cbnz x0, Lr0%d\n  mov x0, #0\nLr0%d:\n", 号, 号)
+		弹标签()
 		b.WriteString(f.尾声ARM64())
 	case "call":
 		if 条.ArgA != "" && 条.T != "" {
@@ -696,10 +716,41 @@ func (f *函数) 发指令ARM64(b *strings.Builder, 条 *指令, i int, 槽位 m
 				存到(b, 条.ArgA, "x0", 槽位)
 			}
 		}
+	case "errtry":
+		号 := 推标签()
+		try标签栈 = append(try标签栈, 号)
+		fmt.Fprintf(b, "  Ltrycatch%d:\n", 号)
+		break
+	case "errtryend":
+		号 := 顶标签()
+		fmt.Fprintf(b, "  bl _rt_err_peek\n  cbnz x0, Ltryh%d\n  b Ltrye%d\nLtryh%d:\n  bl _rt_err_clear\n", 号, 号, 号)
+		break
+	case "errcatch":
+		号 := try标签栈[len(try标签栈)-1]
+		try标签栈 = try标签栈[:len(try标签栈)-1]
+		fmt.Fprintf(b, "Ltrycend:\n  b Ltrye%d\nLtrye%d:\n", 号, 号)
+		弹标签()
+		break
+	case "errcatchclear":
+		break
+	case "errrestore":
+		break
+	case "errjump":
+		号 := try标签栈[len(try标签栈)-1]
+		try标签栈 = try标签栈[:len(try标签栈)-1]
+		弹标签()
+		fmt.Fprintf(b, "  b Ltrycatch%d\n", 号)
+		break
 	case "errcheck":
 		b.WriteString("  bl _rt_err_peek\n")
 		号 := 标签计数器; 标签计数器++
-		fmt.Fprintf(b, "  cbz x0, Lok%d\n  ret\nLok%d:\n", 号, 号)
+		// try 段内（标签栈非空）：出错跳最近 Ltrycatch（接住）；try 外：立即 ret 上抛。
+		if len(try标签栈) > 0 {
+			上 := try标签栈[len(try标签栈)-1]
+			fmt.Fprintf(b, "  cbz x0, Lok%d\n  b Ltrycatch%d\nLok%d:\n", 号, 上, 号)
+		} else {
+			fmt.Fprintf(b, "  cbz x0, Lok%d\n  ret\nLok%d:\n", 号, 号)
+		}
 	case "textlit":
 		// 文本字面量运行时注册表：rt_text_lit(索引) 返回指针（malloc/静态缓冲）。
 		// Mach-O 拒绝 ADRP 到数据段，文本指针改运行时取（判据3 文本堆 ABI）。

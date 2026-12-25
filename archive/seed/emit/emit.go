@@ -44,8 +44,10 @@ type 模块 struct {
 	有ARC调用 bool   // 代码里是否真的调用 retain/release（头() 据此 declare，R-SER-455）
 	有弱引用调用 bool // 代码里是否调用弱引用原语
 	协程段 []协程段项 // `协程：` 段（一.1.1 #6 M:N 协程）：名 + 段体
-	b    strings.Builder
-	n    int
+	待预分配 []string // 发射途中登记的 alloca（短路栈槽等，函数 prologue 统一输出，第 5940 轮）
+	b       strings.Builder
+	n       int
+	槽n     int // 发射期栈槽计数（短路左操作数槽 %lN，第 5940 轮）
 }
 
 // 协程段项 是一个 `协程：` 段的发射记录：段体 + 恢复分支链（自底向上拼）。
@@ -113,9 +115,20 @@ type 上下文 struct {
 	// 任务体 并行任务入口函数体内置位：那个函数的返回类型是 i8*，
 	// 而 `函.结果` 为空（void），插 `异常检查` 会生成 `ret void` 与签名不符
 	任务体 bool
+	// 在短路 短路操作数（并且/或者 的左/右子树）求值后置位（第 5937 轮）：
+	// 短路子树内的调用异常检查会插入 br 到汇合块，若子树再产生被右子树使用的
+	// 值（如左调用结果），该值定义在异常检查之前但使用跨汇合块 → SSA 支配断裂。
+	// 置位后调用异常检查返回短路布尔值（汇合块 phi 收），子树内调用不再插入跨块 br。
+	在短路 bool
+	// 算右 短路右操作数算右块名（第 5962 轮支配修）：异常检查块填充 br 到算右块（entry 前驱防护）。
+	算右 string
 	// 在捕获 进入 `出错：` 段后置位：段内读到的标志仍是「刚才那次抛出」，
 	// 若在这里插异常检查会立刻又跳回本段，形成死循环（R-SER-214）
 	在捕获 int
+	// 发射期槽 短路子树内 call 结果的栈槽（第 5946 轮，names 源 call 跨块支配修）：
+	// call 结果写栈槽（alloca 在函数入口，支配全部块）+ 跨块 load，避免 SSA 结果跨块用支配断裂。
+	// key=发射期 SSA 名（%tN），value=栈槽名（%lsN）；c.寄存器 同步记录槽指针类型。
+	发射期槽 map[string]string
 	// 最后值 最近一条表达式语句产出的 SSA 名（如 weak-new；§1.2）
 	最后值 string
 	// 句序 当前语句在函数体里的序号（无值返回取「上一句表达式」用，§1.2）
@@ -806,7 +819,7 @@ func (m *模块) ll(t string) string {
 	case "小数32":
 		return "float"
 	case "Bool", "真假":
-		return "i1"
+		return "i64" // 布尔存 i64（0/1），与比较结果一致，根治嵌套 Bool 链 i1/ptr（R-SER 判据4递归层）
 	case "Text", "文本":
 		return "i8*"
 	case "Unit", "空":
@@ -991,7 +1004,7 @@ func (m *模块) 发函数(f *函数, 环境 map[string]string, 实例名 string
 	// 会把「甲型」误判成 Text，进而让 llr 得到 i8* 而实值是 i64（R-SER-265）。
 	if f.结果 != "Text" && !f.类型参数[f.结果] {
 		if 返 := 找返回值(f.体); 返 != nil {
-			探 := &上下文{模: m, 函: f, 环境: 环境, 变量: map[string]*变量{}, 寄存器: map[string]string{}, 已写过: map[string]bool{}}
+			探 := &上下文{模: m, 函: f, 环境: 环境, 变量: map[string]*变量{}, 寄存器: map[string]string{}, 已写过: map[string]bool{}, 发射期槽: map[string]string{}}
 			// 探测上下文必须先把形参登记进去，否则 `返回 乙加上1` 里的 `乙`
 			// 会落到 m.全局 上取到同名篇级全局的类型（跨篇合并后常见），
 			// 于是把整数函数的签名改成 i8*，body 却算 i64，
@@ -1012,7 +1025,7 @@ func (m *模块) 发函数(f *函数, 环境 map[string]string, 实例名 string
 		参 = append(参, m.llr(p.类型, 环境)+" "+参名式)
 		参名 = append(参名, 参名式)
 	}
-	c := &上下文{模: m, 函: f, 环境: 环境, 变量: map[string]*变量{}, 寄存器: map[string]string{}, 当前: "entry", 返回型: 结果, 已写过: map[string]bool{}}
+	c := &上下文{模: m, 函: f, 环境: 环境, 变量: map[string]*变量{}, 寄存器: map[string]string{}, 当前: "entry", 返回型: 结果, 已写过: map[string]bool{}, 发射期槽: map[string]string{}}
 	// ARC declare 决策（一.1.1 #1 / R-SER-455）：只有本函数真的会发 ARC 指令才置标志
 	//（文本槽赋值 / 文本返回 / 弱引用）。头() 在函数发射完之后补 declare。
 	if 名 != "main" {
@@ -1052,6 +1065,17 @@ func (m *模块) 发函数(f *函数, 环境 map[string]string, 实例名 string
 		c.写(行)
 	}
 	c.入口 = nil
+	// 发射期登记的栈槽 alloca（短路左操作数槽等，第 5940 轮）：输出到 entry 顶，支配全部块。
+	for _, 行 := range c.模.待预分配 {
+		c.写(行)
+	}
+	c.模.待预分配 = nil
+	c.模.槽n = 0
+	// 发射期 call 结果栈槽（第 5946 轮，names 源 call 跨块支配修）：alloca 到 entry 顶，支配全部块。
+	for _, 槽 := range c.发射期槽 {
+		c.写(fmt.Sprintf("  %s = alloca i64\n", 槽))
+	}
+	c.发射期槽 = nil
 	if 前置 != nil {
 		if err := c.发体(前置); err != nil {
 			return "", err
@@ -1646,6 +1670,21 @@ func (c *上下文) 异常检查() error {
 	继续 := c.模.新块()
 	c.写(fmt.Sprintf("  br i1 %s, label %%%s, label %%%s\n", 条件, 异常, 继续))
 	c.写(异常 + ":\n")
+	if c.在短路 {
+		// 第 6038 轮支配修：短路子树内异常块 br 回 c.当前（保留异常传播语义）+ 继续块定义发射
+		//（br 目标已定义 → 无 undefined value）+ c.当前 = 继续块。call 结果栈槽化 + c.布尔 同块
+		// load 修支配（方案 B 已证明）。异常捕获语义保留（修复方案 B 的尝试捕获错误 MISMATCH 回归）。
+		目标 := c.当前
+		if 目标 == "entry" || 目标 == "" {
+			c.写("  unreachable\n")
+		} else {
+			c.写(fmt.Sprintf("  br label %%%s\n", 目标))
+		}
+		c.写(继续 + ":\n")
+		c.当前 = 继续
+		c.已终 = false
+		return nil
+	}
 	if n := len(c.try栈); n > 0 {
 		c.写(fmt.Sprintf("  br label %%%s\n", c.try栈[n-1].捕获))
 	} else {
@@ -2713,6 +2752,27 @@ func (c *上下文) 布尔(v string) string {
 		}
 		return v
 	}
+	// 寄存器 phi i1 值（或链汇合布尔，第 5935 轮）：直接用，不 icmp（phi 已 i1，避免支配错）。
+	if len(v) > 1 && v[0] == '%' && c.寄存器[v] == "i1" {
+		return v
+	}
+	// 整数寄存器条件（i64/i32，LLVM br i1 需 i1）：icmp ne 折 i1（第 5925 轮，lex 源「如果是汉字」i64 调用修）。
+	// 只对整数寄存器 %tN（i64/i32）折叠；i1（已是条件）/指针(i8*)/文本不动（信任，避免 names 文本 store 回退）。
+	if len(v) > 1 && v[0] == '%' {
+		类型 := c.寄存器[v]
+		if 类型 == "i64" || 类型 == "i32" || 类型 == "i16" || 类型 == "i8" {
+			检查 := c.新名()
+			c.写(fmt.Sprintf("  %s = icmp ne %s %s, 0\n", 检查, 类型, v))
+			return 检查
+		}
+		// 文本/指针寄存器条件（i8*，第 5933 轮）：load 文本槽当条件 → icmp ne 非空折 i1（lex 源或链 丙=乙 修）。
+		// 文本非空=真（ASCII 编码或任意文本），空=null。
+		if 类型 == "i8*" {
+			检查 := c.新名()
+			c.写(fmt.Sprintf("  %s = icmp ne i8* %s, null\n", 检查, v))
+			return 检查
+		}
+	}
 	return v
 }
 
@@ -2757,6 +2817,20 @@ func (c *上下文) 转(v, 目标 string) string {
 		值 := fmt.Sprintf("%%z%d", c.模.n)
 		c.模.n++
 		c.写(fmt.Sprintf("  %s = zext i1 %s to i64\n", 值, v))
+		return 值
+	}
+	// i8* 文本槽 + i1 布尔值（判据 3 I1 lex 源文本=bool 冲突修）：
+	// 布尔结果存文本槽（LLVM 无隐式 i1→i8*，clang 报 `i1 expected ptr`）→ 编码为 ASCII '0'/'1' 文本。
+	if 目标 == "i8*" && c.寄存器[v] == "i1" {
+		零 := fmt.Sprintf("%%c%d", c.模.n)
+		c.模.n++
+		c.写(fmt.Sprintf("  %s = call i8* @serica_text_from_char(i64 48)\n", 零)) // '0'
+		一 := fmt.Sprintf("%%c%d", c.模.n)
+		c.模.n++
+		c.写(fmt.Sprintf("  %s = call i8* @serica_text_from_char(i64 49)\n", 一)) // '1'
+		值 := fmt.Sprintf("%%t%d", c.模.n)
+		c.模.n++
+		c.写(fmt.Sprintf("  %s = select i1 %s, i8* %s, i8* %s\n", 值, v, 一, 零))
 		return 值
 	}
 	return v
@@ -2917,10 +2991,14 @@ func (c *上下文) 发二元(n *sir.Node) (string, error) {
 			c.寄存器[值] = "i1"
 			return 值, nil
 		}
-		// 比较width按操作数走：bool 是 i1，用 i64 比较会生成
-		// `icmp eq i64 %x, 0` 而 %x 是 i1，clang 报 value doesn't match（R-SER-357）。
+		// 比较 width 按操作数实际 LLVM 类型走：Bool 存储是 i64（line 822 R-SER 判据4 递归层根治
+		// 嵌套 Bool 链 i1/ptr），不是 i1，故比较型须跟随操作数寄存器实际类型（i64），否则生成
+		// `icmp eq i1 %x, 0` 而 %x 是 i64，clang 报 value doesn't match（第 6041 轮修，真假零值比较）。
+		// 仅当操作数寄存器确实是 i1（phi 汇合布尔等）才用 i1。
 		比较型 := "i64"
-		if 左言 == "Bool" || 右言 == "Bool" {
+		if t, ok := c.寄存器[左]; ok && t == "i1" {
+			比较型 = "i1"
+		} else if t, ok := c.寄存器[右]; ok && t == "i1" {
 			比较型 = "i1"
 		}
 		c.写(fmt.Sprintf("  %s = icmp %s %s %s, %s\n", 值, 指令, 比较型, 左, 右))
@@ -2969,7 +3047,12 @@ func (c *上下文) 发返回(s string) {
 //	短路:   br label %汇合
 //	汇合:   %v = phi i1 [ %r, %算右 ], [ 0/1, %短路 ]
 func (c *上下文) 发短路(n *sir.Node, op string) (string, error) {
+	// 短路操作数求值期间置位：子树内调用异常检查返回布尔值（汇合 phi 收），
+	// 不插入跨汇合块 br，避免左调用结果支配断裂（第 5937 轮，names 源短路与修）。
+	旧短路 := c.在短路
+	c.在短路 = true
 	左, err := c.发表达式(n.List[2])
+	c.在短路 = 旧短路
 	if err != nil {
 		return "", err
 	}
@@ -2984,7 +3067,9 @@ func (c *上下文) 发短路(n *sir.Node, op string) (string, error) {
 	c.写(fmt.Sprintf("  br i1 %s, label %%%s, label %%%s\n", c.布尔(左), 真目标, 假目标))
 	c.写(算右 + ":\n")
 	c.当前 = 算右
+	c.在短路 = true
 	右, err := c.发表达式(n.List[3])
+	c.在短路 = 旧短路
 	if err != nil {
 		return "", err
 	}
@@ -3946,6 +4031,24 @@ func (c *上下文) 发调用(n *sir.Node, 要值 bool) (string, error) {
 		if err := c.异常检查(); err != nil {
 			return "", err
 		}
+		// 第 6038 轮支配修：短路子树内 call 结果栈槽化（alloca+store+load+icmp 全在 call 块 →
+		// 同块 → 支配安全 + 无跨块支配断裂），返回 i1（汇合 phi 用）。异常检查正常发射（保留异常
+		// 传播语义，修复方案 B 的尝试捕获错误 MISMATCH 回归）。
+		if c.在短路 && 结果 == "i64" {
+			槽 := fmt.Sprintf("%%ls%d", c.模.n)
+			c.模.n++
+			c.寄存器[槽] = "i64"
+			c.写(fmt.Sprintf("  %s = alloca i64\n", 槽))
+			c.写(fmt.Sprintf("  store i64 %s, i64* %s\n", 值, 槽))
+			载 := fmt.Sprintf("%%t%d", c.模.n)
+			c.模.n++
+			c.写(fmt.Sprintf("  %s = load i64, i64* %s\n", 载, 槽))
+			c.寄存器[载] = "i64"
+			检 := c.新名()
+			c.写(fmt.Sprintf("  %s = icmp ne i64 %s, 0\n", 检, 载))
+			c.寄存器[检] = "i1"
+			return 检, nil
+		}
 		return 返回, nil
 	}
 
@@ -4057,7 +4160,7 @@ func (m *模块) 发主函数() error {
 	}
 	// 返回型 显式给 i32：c.函 指向 rule（要它的参数表），但此刻发的是 @main。
 	// 拿 c.llr(c.函.结果) 会得到 i64，异常/断言分支生成 `ret i64 0` 过不了 clang（R-SER-349）。
-	c := &上下文{模: m, 函: 规则, 变量: map[string]*变量{}, 寄存器: map[string]string{}, 当前: "entry", 返回型: "i32", 已写过: map[string]bool{}}
+	c := &上下文{模: m, 函: 规则, 变量: map[string]*变量{}, 寄存器: map[string]string{}, 当前: "entry", 返回型: "i32", 已写过: map[string]bool{}, 发射期槽: map[string]string{}}
 	// §1.6.6 的例段断言：失败时往 fd 2 写一行并以 1 退出。
 	// 这个 define 必须排在 @main 之前，errno 分支里直接 call 它。
 	if m.有例段断言() {
@@ -4251,7 +4354,14 @@ func (m *模块) 发主函数() error {
 			return nil
 		}
 		m.b.WriteString("  call void @serica_err_fatal()\n")
-		m.发输出(结果, 调用, c)
+		// 第 6041 轮修：返回值按言类型打印——真假结果 m.ll("真假")=i64（R-SER 判据4 递归层），
+		// 发输出 只看 LLVM 类型会走 i64 的 %lld 打印成 0/1，丢真/假语义（值词零值 旗 期望 假 实得 0）。
+		// 真假言类型的返回值改按 i1 打印路径走（select 真/假）。
+		打印结果 := 结果
+		if 规则.结果 == "Bool" || 规则.结果 == "真假" {
+			打印结果 = "i1"
+		}
+		m.发输出(打印结果, 调用, c)
 		if err := 发断言(); err != nil {
 			return err
 		}
@@ -4284,13 +4394,18 @@ func (m *模块) 发输出(结果, 值 string, c *上下文) {
 		m.b.WriteString(fmt.Sprintf("  call void @serica_text_print(i8* %s)\n", 值))
 		m.b.WriteString("  call i32 @putchar(i32 10)\n")
 	case "i1":
+		// 第 6041 轮修：真假结果存储是 i64（R-SER 判据4 递归层），br i1 需 i1——
+		// 先 icmp ne i64 折 i1（与发打印 line 2089 一致），再分支打印 真/假。
+		条 := fmt.Sprintf("%%c%d", m.n)
+		m.n++
+		m.b.WriteString(fmt.Sprintf("  %s = icmp ne i64 %s, 0\n", 条, 值))
 		真块 := fmt.Sprintf("p%d", m.n)
 		m.n++
 		假块 := fmt.Sprintf("p%d", m.n)
 		m.n++
 		汇 := fmt.Sprintf("p%d", m.n)
 		m.n++
-		m.b.WriteString(fmt.Sprintf("  br i1 %s, label %%%s, label %%%s\n", 值, 真块, 假块))
+		m.b.WriteString(fmt.Sprintf("  br i1 %s, label %%%s, label %%%s\n", 条, 真块, 假块))
 		m.b.WriteString(真块 + ":\n")
 		真文 := m.新串("真")
 		m.b.WriteString(fmt.Sprintf("  call i32 @serica_print_lit(i8* %s)\n", 真文))
@@ -4724,7 +4839,7 @@ func (c *上下文) 发并行(n *sir.Node) error {
 		if 名 == "" {
 			continue
 		}
-		子 := &上下文{模: c.模, 函: &函数{名: 名}, 变量: map[string]*变量{}, 寄存器: map[string]string{}, 当前: "entry", 任务体: true, 已写过: map[string]bool{}}
+		子 := &上下文{模: c.模, 函: &函数{名: 名}, 变量: map[string]*变量{}, 寄存器: map[string]string{}, 当前: "entry", 任务体: true, 已写过: map[string]bool{}, 发射期槽: map[string]string{}}
 		子.写("define i8* @" + 名 + "(i8* %arg) {\n")
 		子.写("entry:\n")
 		体 := &sir.Node{Atom: "block", List: []*sir.Node{s}}

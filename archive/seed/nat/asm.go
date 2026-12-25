@@ -537,6 +537,9 @@ func (p *模块) 汇编ARM64() (string, error) {
 		if f.Name == "rule" && f.Result == "Text" {
 			打印 = "rt_print_textln"
 		}
+		if f.Name == "rule" && f.Result == "Bool" {
+			打印 = "rt_print_bool"
+		}
 	}
 	if 浮点结果 {
 		b.WriteString("\n.globl _main\n_main:\n  sub sp, sp, #32\n  stp x29, x30, [sp, #16]\n  add x29, sp, #16\n  bl _rule\n  fmov d0, x0\n  bl _rt_print_f64\n  ldp x29, x30, [sp, #16]\n  add sp, sp, #32\n  ret\n")
@@ -544,8 +547,10 @@ func (p *模块) 汇编ARM64() (string, error) {
 		b.WriteString(fmt.Sprintf("\n.globl _main\n_main:\n  sub sp, sp, #32\n  stp x29, x30, [sp, #16]\n  add x29, sp, #16\n  bl _rule\n  bl _%s\n  ldp x29, x30, [sp, #16]\n  add sp, sp, #32\n  ret\n", 打印))
 	}
 	// 记录/数组用栈上基址（Mach-O 拒绝 ADRP 到 .bss 数据段），无静态池发射。
-	// 运行时符号在 runtime.c 里提供（cc -c 编译成 runtime.o 一起链接）。
-	// 这里不再写 stub——stub 的 mov x0,#0 会被链接器优先，盖掉真运行时。
+	// 判据 3 零外部构建：runtime.c 的 _rt_ 函数体自研转 arm64 汇编内联到 .s
+	//（此前注释「cc -c 编译 runtime.o 一起链接」——自研链接器不链接 runtime.o，
+	// 故 _rt_ 必须自包含；BSS 基址占位 0，链接器期重定位 adrp/ldr 到真 BSS）。
+	b.WriteString(RtArm64(0))
 	return b.String(), nil
 }
 
