@@ -93,11 +93,13 @@ func arm64Encode(mnem, a, b, c string) (code uint32, ok bool) {
 			ok = false
 		}
 	case "svc":
-		// 第 6043 轮修：svc #N（系统调用，write=64/exit=93）——rt 函数零 libc 依赖。
+		// 第 6357 轮修：svc #N 正确编码 0xD4000000 | (imm16<<5)——arm64 svc 指令 imm16 在 bit5-20，
+		// 原 0xD4000001|(v<<21) 基位错（低5位应为0非1）+ imm 错位 bit21+（超 imm16 范围）→ 编码 0xD4C00001 非法指令 SIGILL 137。
+		// svc #64=0xd4000800 (write) / svc #93=0xd4000ba0 (exit)——rt 函数零 libc 依赖。
 		if a != "" {
 			v, err := strconv.ParseInt(strings.TrimPrefix(a, "#"), 0, 32)
-			if err == nil {
-				code = 0xD4000001 | (uint32(v)&0xFFFFF)<<21
+			if err == nil && v >= 0 && v < 0x10000 {
+				code = 0xD4000000 | (uint32(v)&0xFFFF)<<5
 				ok = true
 			} else {
 				ok = false
@@ -148,7 +150,8 @@ func arm64Encode(mnem, a, b, c string) (code uint32, ok bool) {
 				return 0, false
 			}
 			ok = ok1 && ok2
-			code = 0x91000009 | op<<31 | uint32(rd)<<4 | uint32(rn)<<5 | uint32(v)<<10
+			// 第 6045 轮修：Rd 位 4:0(<<0) Rn 位 9:5(<<5) imm12 位 19:10(<<10)；原 rd<<4 rn<<5 位错（rd 位 8:4 错）→ _main sub 的 rd/rn 位错执行 SIGKILL
+			code = 0x91000000 | op<<30 | uint32(rn)<<5 | uint32(rd)<<0 | uint32(v)<<10
 		} else if strings.HasPrefix(c, "sp") || strings.HasPrefix(c, "x") || strings.HasPrefix(c, "w") {
 			rm, ok3 := arm64Reg(c)
 			_ = rm
@@ -358,22 +361,26 @@ func arm64Encode(mnem, a, b, c string) (code uint32, ok bool) {
 		}
 		ok, code = arm64LoadStore(mnem, rs, 寻址, "")
 	case "ldp":
-		parts:=strings.Split(a,","); r1,_ := arm64Reg(strings.TrimSpace(parts[0])); r2,_ := arm64Reg(strings.TrimSpace(parts[len(parts)-1]))
-		ok1:=true; ok2:=true
+		// 第 6045 轮修：r1=ops[0] r2=ops[1] 直接取（原 split a 只能得 1 寄存器 → r2 缺失 ok=false code=0 → stp/ldp 编码 0 丢失）
+		// Rt 位 4:0(<<0) Rn 位 9:5(<<5) Rt2 位 14:10(<<10) imm7 位 21:15(<<15)；L=1(位 22) base 0xC8B00C09
+		r1, ok1 := arm64Reg(a)
+		r2, ok2 := arm64Reg(b)
 		ok = ok1 && ok2
-		if off, ok3 := arm64Off(c); ok3 {
-			ok = ok && off >= -2048 && off <= 2047
-			code = 0xC8B07C09 | uint32(off)<<7 | uint32(r2)<<10 | uint32(r1)<<4 | 31<<5
+		if off, ok3 := arm64Off(c); ok3 && off%8 == 0 {
+			imm7 := off / 8 // STP/LDP signed offset 单位 8 字节
+			ok = ok && imm7 >= -128 && imm7 <= 127
+			code = 0xC8B00C00 | uint32(uint32(imm7)&0x7F)<<15 | 31<<5 | uint32(r2)<<10 | uint32(r1)<<0
 		}
 	case "stp":
-		parts:=strings.Split(a,","); r1,_ := arm64Reg(strings.TrimSpace(parts[0])); r2,_ := arm64Reg(strings.TrimSpace(parts[len(parts)-1]))
-		ok1:=true; ok2:=true
+		// 第 6045 轮修：r1=ops[0] r2=ops[1] 直接取（原 split a 只能得 1 寄存器 → r2 缺失）+ Rt 位 4:0(<<0) Rn 位 9:5(<<5) Rt2 位 14:10(<<10) imm7 位 21:15(<<15)；L=0 base 0xC8000C00
+		r1, ok1 := arm64Reg(a)
+		r2, ok2 := arm64Reg(b)
 		ok = ok1 && ok2
-		if off, ok3 := arm64Off(c); ok3 {
-			ok = off >= -2048 && off <= 2047
-			code = 0xC8007C09 | uint32(off)<<7 | uint32(r2)<<10 | uint32(r1)<<4 | 31<<5 // STP x1,x2,[x31,off] LSP
-			// 注意: STP (signed offset): 0xC800_7C09 | imm7<<7 | Rn<<5(=31 sp) | Rt2<<10 | Rt<<4
-			code = 0xC8007C09 | uint32(off)<<7 | 31<<5 | uint32(r2)<<10 | uint32(r1)<<4
+		if off, ok3 := arm64Off(c); ok3 && off%8 == 0 {
+			imm7 := off / 8 // STP signed offset 单位 8 字节
+			ok = imm7 >= -128 && imm7 <= 127
+			// STP (signed offset): base 0xC8000C00 | imm7<<15 | Rn(=31 sp)<<5 | Rt2<<10 | Rt<<0
+			code = 0xC8000C00 | uint32(uint32(imm7)&0x7F)<<15 | 31<<5 | uint32(r2)<<10 | uint32(r1)<<0
 		}
 	default:
 		ok = false
@@ -430,7 +437,16 @@ func arm64Off(s string) (int, bool) {
 		}
 		return v, true
 	}
-	v, err := strconv.Atoi(s[idx+1:])
+	// 第 6045 轮修：# 后提取整数时截断到首个非数字字符（原 s[idx+1:] 含 ] 如 "#16]" → Atoi 失败 → stp/ldp [sp,#16] 编码 0 丢失）
+	after := s[idx+1:]
+	n := 0
+	for n < len(after) && (after[n] >= '0' && after[n] <= '9' || after[n] == '-' || after[n] == '+') {
+		n++
+	}
+	if n == 0 {
+		return 0, false
+	}
+	v, err := strconv.Atoi(after[:n])
 	if err != nil {
 		return 0, false
 	}
@@ -636,17 +652,17 @@ func 汇编arm64(源 string) (*ArmText, error) {
 			case "bl":
 				code = 0x94000000 // BL imm26（占位）
 			case "cbz":
-				code = 0xB4000000 // CBZ xN, label（Rt 待填）
+				code = 0xB4000000 // CBZ xN, label（Rt 位 4:0，第 6045 轮修原 r<<4 位错）
 				if len(ops) >= 1 {
 					if r, ok := arm64Reg(ops[0]); ok {
-						code = 0xB4000000 | uint32(r)<<4
+						code = 0xB4000000 | uint32(r)<<0
 					}
 				}
 			case "cbnz":
-				code = 0x34000000
+				code = 0x34000000 // CBNZ xN, label（Rt 位 4:0，第 6045 轮修原 r<<4 位错）
 				if len(ops) >= 1 {
 					if r, ok := arm64Reg(ops[0]); ok {
-						code = 0x34000000 | uint32(r)<<4
+						code = 0x34000000 | uint32(r)<<0
 					}
 				}
 			}
@@ -670,7 +686,7 @@ func 汇编arm64(源 string) (*ArmText, error) {
 					t.Syms[sym] = &ArmSym{Name: sym, Value: -1}
 				}
 				t.Rels = append(t.Rels, ArmRel{Offset: len(t.Code), Kind: "ap", Sym: sym})
-				t.appendCode(0x90000009 | uint32(r)<<4) // ADRP 占位（页偏移待回填）
+				t.appendCode(0x90000000 | uint32(r)<<0) // ADRP 占位（第 6045 轮修：Rd 位 4:0，原 r<<4 位错 + base 位 8=1 冲突；页偏移待回填）
 				continue
 			}
 			return nil, fmt.Errorf("汇编：adrp 寄存器未识别 %s", ops[0])
@@ -684,7 +700,7 @@ func 汇编arm64(源 string) (*ArmText, error) {
 						t.Syms[sym] = &ArmSym{Name: sym, Value: -1}
 					}
 					t.Rels = append(t.Rels, ArmRel{Offset: len(t.Code), Kind: "ap", Sym: sym})
-					t.appendCode(0x91000009 | uint32(r)<<4 | uint32(rn)<<5) // ADD imm 占位
+					t.appendCode(0x91000000 | uint32(rn)<<5 | uint32(r)<<0) // ADD imm 占位（第 6045 轮修：与 line 151 同步 Rd 位 4:0 Rn 位 9:5，原 r<<4|rn<<5 位错）
 					continue
 				}
 			}

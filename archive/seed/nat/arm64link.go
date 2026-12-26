@@ -23,11 +23,11 @@ import (
 // 用汇编arm64 从文本生成，保证编码一致。第 6043 轮修：返回 *ArmText（含 Syms/Rels）——
 // 原只返回 Code，crt0 的 bl _main/bl _exit 重定位丢弃 → crt0 的 bl 占位未回填 → 跳地址 0。
 func arm64Crt0() (*ArmText, error) {
+	// 第 6359 轮修：crt0 退出 bl _exit（libc 符号经 trampoline 槽，modern dyld 不填槽 → br 0 SIGKILL 137）
+	// 改 svc 93 系统调用（exit）——产物自包含零 libc 依赖，dyld 只加载 dyld，无外部符号绑定。
 	src := `_crt0:
   bl _main
-  mov x0, #0
-  bl _exit
-  ret
+  svc 93
 `
 	return 汇编arm64(src)
 }
@@ -65,6 +65,7 @@ func 链接arm64(源码 string, 输出 string, 文本文表 []string) error {
 	// 地址槽（dlsym 填充）符号 _symslot_<sym> 的 vmaddr 在地址槽布局后回填（line 126 后）。
 	// 原无跳板 → bl 外部符号留 0x94000000 占位跳地址 0 → dyld Killed。
 	{
+		trampLen := 0 // 第 6045 轮修：trampoline 代码总长度（主源符号/重定位后移量）
 		// trampoline 用 adrp 地址槽符号（汇编器 line 634 现支持 adrp 符号 ap 重定位）。
 		// 地址槽符号 vmaddr 未知（line 126 后算），此处先注册 Value=-1 占位，布局后回填。
 		for _, sym := range []string{"write", "read", "malloc", "free", "sqrt", "exit", "fopen", "fclose", "fwrite", "snprintf", "time", "getenv"} {
@@ -76,6 +77,7 @@ func 链接arm64(源码 string, 输出 string, 文本文表 []string) error {
 			}
 			off := len(t.Code)
 			t.Code = append(t.Code, tt.Code...)
+			trampLen += len(tt.Code)
 			for _, s := range tt.Syms {
 				nn := s.Name
 				if _, 有 := t.Syms[nn]; !有 {
@@ -88,8 +90,22 @@ func 链接arm64(源码 string, 输出 string, 文本文表 []string) error {
 				t.Rels = append(t.Rels, tt.Rels[i])
 			}
 		}
+		// 第 6045 轮修：主源符号/重定位后移 trampLen（trampoline 占位）。
+		// 原 line 50 只 += crt0Len，trampoline 在 crt0 后主源前，主源符号 Value 偏小 trampLen。
+		if trampLen > 0 {
+			for _, s := range t.Syms {
+				if strings.HasPrefix(s.Name, "_tramp_") || strings.HasPrefix(s.Name, "_symslot_") || s.Name == "_crt0" || strings.HasPrefix(s.Name, "_rt") || s.Name == "write" || s.Name == "read" || s.Name == "malloc" || s.Name == "free" || s.Name == "sqrt" || s.Name == "exit" || s.Name == "fopen" || s.Name == "fclose" || s.Name == "fwrite" || s.Name == "snprintf" || s.Name == "time" || s.Name == "getenv" {
+					continue
+				}
+				s.Value += trampLen
+			}
+			for i := range t.Rels {
+				if t.Rels[i].Offset >= crt0Len {
+					t.Rels[i].Offset += trampLen
+				}
+			}
+		}
 	}
-
 	// 2. 文本注册表（rt_txt_表 + 字符串）
 	注册表C := 生成文本注册表(文本文表)
 	// 提取字符串 + 注册表数组（解析 C 源）
@@ -103,7 +119,8 @@ func 链接arm64(源码 string, 输出 string, 文本文表 []string) error {
 	textLen := len(t.Code)
 	// 页对齐
 	页对齐 := func(n int) int { return (n + 0xfff) &^ 0xfff }
-	textOff := 0x2000
+	// 第 6045 轮修：textOff 0→0x700（lipo 对照段 fileoff 0 起 + __text 节 offset 0x700 代码 0x700 起，段数据 0-0x700 文件头命令区无重叠，原 0 起代码被文件头命令区覆盖损坏；lipo __text offset 0x700 实测）
+	textOff := 0x1000 // 第 6235 轮修：代码区 0x700→0x1000 页对齐（对照 ls __text 节 offset 0x1000；0x700 非页对齐 → 段数据区映射异常 → codesign 失败）
 	textPadded := 页对齐(textLen)
 	strBase := textOff + textPadded
 	// cstring: 字符串区
@@ -130,10 +147,12 @@ func 链接arm64(源码 string, 输出 string, 文本文表 []string) error {
 	dataPadded := 页对齐(dataLen)
 	// 第 6043 轮修：textVm/dataVm 提前定义（地址槽 vmaddr 计算需 textVm，原 line 147 定义在其后报未定义）。
 	textVm := 0x100000000
-	dataVm := textVm + 0x10000 // __DATA_CONST 页
+	dataVm := textVm + 0x4000 // 第 6377 轮修：textVm+0x8000→+0x4000 对照 t3（__TEXT vs 0x4000 后 __DATA_CONST 紧跟 0x100004000；原 +0x8000 在 __TEXT vs 0x4000 后留 0x4000 空隙 codesign strict 拒）
 	// 外部 libc 符号地址槽注册符号（trampoline adrp 地址槽引用用，链接器回填 vmaddr）。
 	// 地址槽 vmaddr = dataVm + symSlotOff + idx*8；trampoline adrp/ldr 取该槽（dlsym 填充函数指针）。
-	dataVmSlot := dataVm
+	// 第 6345 轮修：dataVmSlot 跟随 __data 节实际 vm——cstring(注册表+符号槽)落 __data 节(__DATA 段 vm=dataVm+0x4000)，
+	// 原 dataVmSlot=dataVm(0x100008000 __DATA_CONST 空区)与 6337 轮 __DATA 段 vm+0x4000 后错位 0x4000 → trampoline adrp 槽读 __DATA_CONST 全零区 → bl 0 → SIGKILL 137
+	dataVmSlot := dataVm + 0x4000
 	外部符号表 := map[string]int{}
 	for i, s := range 外部符号 {
 		外部符号表[s] = dataVmSlot + symSlotOff + i*8
@@ -164,54 +183,90 @@ func 链接arm64(源码 string, 输出 string, 文本文表 []string) error {
 
 	// 5. 构建文件
 	var f []byte
-	// 文件头占位（Mach-O header + 段命令）
-	headerSize := 0x1000 // 1 页留作 LOAD 命令区
+	// 第 6045 轮修：textOff 0x700（lipo 对照段 fileoff 0 起 + __text 节 offset 0x700，段数据 0-0x700 文件头命令区无重叠，代码 0x700 起）
 	f = make([]byte, 0, 页对齐(textOff+textPadded+dataPadded+0x1000))
-	f = append(f, make([]byte, headerSize)...)
-	// __TEXT 页
-	f = append(f, make([]byte, textOff-headerSize)...)
+	// 文件头命令区 0-0x700（lipo 对照段 fileoff 0 起，文件头命令区在段数据区 0-0x700）
+	f = append(f, make([]byte, textOff)...)
+	// __TEXT 代码 0x700 起（lipo 对照 __text offset 0x700）
 	f = append(f, t.Code...)
-	f = append(f, make([]byte, textPadded-textLen)...)
-	// __DATA_CONST
-	f = append(f, cstring...)
-	f = append(f, make([]byte, dataPadded-dataLen)...)
-	// LINKEDIT 占位（符号表等，可空）
-	f = append(f, make([]byte, 0x1000)...)
-	// 第 6043 轮修：符号表区——外部 libc 符号 U 符号。符号表区文件偏移 = f 当前长度（动态），
-	// nlist 区 + 字符串表区。LC_SYMTAB symoff/strtaboff 用实际偏移（原写死 0x6000/0x7000 与 f 偏移错位）。
-	符号表Off := len(f)
-	strtabOff := 符号表Off + 16*12 // nlist 16×12 后接字符串表
-	// 补齐到符号表区起点（若 f 长度 < 符号表Off，无——符号表Off=f 长度，直接接）
-	for i := 0; i < 16; i++ {
-		f = append(f, make([]byte, 12)...) // nlist 16 符号
+	// 第 6307 轮修：__TEXT 区 0x1000-0x8000 全零（cstring 从 __TEXT 0x2000 移到 __DATA 0xC000，修 cstring 0xe460 字节溢出 __TEXT 段文件区 0x8000 覆盖 __DATA/__LINKEDIT 全污染 0x101E0 根因）
+	f = append(f, make([]byte, 0x8000-textOff)...)
+	// __DATA 段数据区 0x8000 起：cstring 0x8000-0x10000 前区 + 页填充到 0xC000（__DATA 段 fo 0xC000 数据区，cstring 节 offset 指向 __DATA 0xC000 区）
+	// 实际 __DATA 段 fo 0xC000，cstring 放 0xC000 起：0x8000-0xC000 零填充 + cstring 0xC000
+	f = append(f, make([]byte, 0x4000)...) // 0x8000-0xC000 零填充
+	f = append(f, cstring...)               // cstring 0xC000 起（__DATA 段数据区）
+	f = append(f, make([]byte, dataPadded-len(cstring))...) // __DATA 段 0xC000 页填充到 0x10000
+	f末 := 0x14000 // 第 6381 轮修：0x18000→0x14000（__LINKEDIT fo 0xc000 fs 0x8000 末 0x14000=文件末，对照 t3 __LINKEDIT 末=文件末；原 0x18000 尾随 0x4000 零区不在段内 codesign strict 拒）
+	// 第 6106 轮修：f 末 0x28000 扩展（段连续 0/0x8000/0x10000/0x18000 + __LINKEDIT fo 0x20000 filesize 0x8000；符号表 0x30100 在 __LINKEDIT 0x20000+0x8000 区前，f 末 0x28000=0x20000+0x8000）
+	for i := 0; i < f末 && len(f) < f末; i++ {
+		f = append(f, 0)
 	}
-	// 第 6043 轮修：strtab 区长度 = 符号名总长（原写死 0x1000）+ 用动态 strtabOff。
-	strtabLen := 0
-	for range 外部符号 {
-		strtabLen += 12 // 每符号 12 字节槽
+	if len(f) < f末 {
+		f = append(f, make([]byte, f末-len(f))...)
+	} else if len(f) > f末 {
+		f = f[:f末]
 	}
-	strtabLen += 64 // 余量
-	f = append(f, make([]byte, strtabLen)...)
+	// 第 6293 轮修：f 构造后清零 __LINKEDIT 0x10000-0x10260 全前区（cstring 注册表数据 append 越界写 0x101E0 p\0\0\0\03 污染；清零后符号表/字符串表/dyld/libc 路径重写独占）
+	for i := 0x10000; i < 0x10260 && i < len(f); i++ {
+		f[i] = 0
+	}
+	// 第 6299 轮修：f 构造后清零段命令区 0x20-0x3B8（__TEXT 段 csz 0x1D8 末 0x240 全零遍历断裂根因——文件数据区 0-0x8000 含段命令区 0x20-0x3B8，cstring/data 数据 0x2000 起不污染 0x20-0x700 但 __TEXT 段末 0x240 区被数据覆盖；清零后段命令重写独占）
+	for i := 0x20; i < 0x3B8 && i < len(f); i++ {
+		f[i] = 0
+	}
+	// 第 6166 轮修：__LINKEDIT 段双写根治（line 205-213 6121 轮残留与写macho头 432 行双写 → 段遍历断裂；删除此处，保留写macho头唯一写）
+	// 第 6121 轮修：符号表/nlist 移 __LINKEDIT 0x10100+（避开命令区清零区；__LINKEDIT fo 0x10000 区）
+	符号表Off := 0x10100
+	strtabOff := 符号表Off + 16*16
+	// 第 6045 轮修：符号表区写 f[0x1340]（__DATA 段 0x1260-0x2260 内，紧跟 __data 节 0x13D 后无间隙）；
+	// f 长度对齐 f末（段末 0x2260，lipo 对照段数据后无空隙；原 0x4000 超段末 codesign strict 失败）。
+	// 确认 f 长度 ≥ f末（__DATA 段 0x1260-0x2260 已由 line 179 分配）。
+	if len(f) < f末 {
+		f = append(f, make([]byte, f末-len(f))...)
+	}
 	// nlist：符号 0-11 = 外部 libc U 符号（n_type=UND=0x3），12-15 = 填充 0
-	// 第 6043 轮修：off 用动态 符号表Off（原写死 0x6000 与 f 偏移错位）。
+	// 第 6053 轮修：外部符号表 nlist 布局修复（原 strx 写死 0x2400+i*12 → 字符串表 0x23B0 越界 → 符号名全乱）。
+	// 正确：strx = i*8（字符串表 0 起，每符号名 8 字节含 NUL：write\0\0\0\0\0\0\0\0）；
+	// 字符串表 0x23B0 区 = "write\0\0\0\0\0\0\0\0read\0..."（8 字节对齐）。
+	// nlist 0-3 = 本地符号（_crt0/_main n_type=0x2 sect=1），4-15 = 12 外部 libc UND（n_type=0x3）
+	// 第 6099 轮修：nlist 布局对照 ls（4 本地 + 12 外部，DYSYMTAB iundef=4）
+	本地名 := []string{"_crt0", "_main", "_rule", "_rt_print_i"}
+	for i := 0; i < 4; i++ {
+		off := 符号表Off + i*16
+		binary.LittleEndian.PutUint32(f[off:], uint32(8*i)) // n_strx（8 字节槽对齐，槽 0=_crt0 1=_main 起 NUL 占 1）
+		binary.LittleEndian.PutUint16(f[off+4:], 0x02)        // n_type=defined
+		binary.LittleEndian.PutUint16(f[off+6:], 1)           // n_sect=__text
+		binary.LittleEndian.PutUint32(f[off+8:], uint32(i*0x40)) // n_value
+		// 字符串表
+		sOff := strtabOff + i*8
+		f[sOff] = 0 // 槽首 NUL
+		copy(f[sOff+1:sOff+1+len(本地名[i])], 本地名[i])
+		for j := 1 + len(本地名[i]); j < 8; j++ {
+			f[sOff+j] = 0
+		}
+	}
 	for i, s := range 外部符号 {
-		_ = s // 字符串表写入用（line 207）
-		off := 符号表Off + i*12
-		if off+12 > len(f) {
+		off := 符号表Off + (4+i)*16 // 外部符号从 4 起
+		if off+16 > len(f) {
 			break
 		}
-		binary.LittleEndian.PutUint32(f[off:], uint32(strtabOff+i*12)) // n_strx 字符串表偏移
-		binary.LittleEndian.PutUint16(f[off+4:], 0x03)                 // n_type=UND
-		binary.LittleEndian.PutUint16(f[off+6:], 0)                    // n_sect=0
-		binary.LittleEndian.PutUint32(f[off+8:], 0)                    // n_value=0（dyld 填）
-		// 字符串表：符号名 + \0
-		sOff := strtabOff + i*12
-		if sOff+len(s)+1 > len(f) {
+		binary.LittleEndian.PutUint32(f[off:], uint32(32+i*8)) // n_strx（本地 4×8=32 后）
+		binary.LittleEndian.PutUint16(f[off+4:], 0x03)         // n_type=UND
+		binary.LittleEndian.PutUint16(f[off+6:], 0)            // n_sect=0
+		binary.LittleEndian.PutUint32(f[off+8:], 0)            // n_value=0（dyld 填）
+		sOff := strtabOff + 32 + i*8
+		if sOff+8 > len(f) {
 			continue
 		}
 		copy(f[sOff:sOff+len(s)], s)
 		f[sOff+len(s)] = 0
+		for j := len(s); j < 8; j++ {
+			f[sOff+j] = 0
+		}
 	}
+	// 第 6339 轮修：删除 6291 轮错误清零循环（清零 strtabOff+0x120 把刚写入的符号名 _crt0/_main/外部符号全擦 → 字符串表全零 → dyld 绑定 12 libc 符号失败 → 代码执行 SIGKILL 137；0x10200 区 p/x 数据实为 nlist 布局正常残留，非污染）
+	// nlist 16 无（16 总 = 4 本地 + 12 外部）
+	// 第 6079 轮修：bind ops 写 __LINKEDIT 0x3400（trampoline 地址槽 dyld 绑定填充）
 
 	// 6. 回填重定位（b/bl 相对 PC）
 	symAddr := map[string]int{}
@@ -234,6 +289,9 @@ func 链接arm64(源码 string, 输出 string, 文本文表 []string) error {
 		// 第 6042 轮修：r.Offset 是 __text 内偏移（0 起），文件里 __text 从 textOff 起——
 		// 回填位置须 textOff+r.Offset（原写 f[r.Offset] 落在 header 区，Code 区留占位垃圾）。
 		fo := textOff + r.Offset
+		if fo < textOff || fo+4 > textOff+textLen {
+			continue // 第 6059 轮修：fo 范围保护（r.Offset 越界 → 溢出到 crt0/数据区 → 代码损坏）
+		}
 		orig := binary.LittleEndian.Uint32(f[fo:fo+4])
 		opcode := orig & 0xFC000000
 		// 第 6043 轮修：adrp(0x90) 是 PC 相对页偏移（imm21 在 bit12-32，符号 21-bit），
@@ -290,6 +348,9 @@ func 链接arm64(源码 string, 输出 string, 文本文表 []string) error {
 		imm := uint32((off32 >> 2) & 0x3FFFFFF)
 		// 第 6042 轮修：回填位置 textOff+r.Offset（r.Offset 是 __text 内偏移，文件里 __text 从 textOff 起）。
 		fo := textOff + r.Offset
+		if fo < textOff || fo+4 > textOff+textLen {
+			continue // 第 6059 轮修：fo 范围保护
+		}
 		orig := binary.LittleEndian.Uint32(f[fo:fo+4])
 		opcode := orig & 0xFC000000 // 保留 b(0x14)/bl(0x94) opcode
 		binary.LittleEndian.PutUint32(f[fo:], opcode|imm)
@@ -301,15 +362,19 @@ func 链接arm64(源码 string, 输出 string, 文本文表 []string) error {
 	// LC_MAIN entryoff = _crt0 在可执行文件的绝对偏移（crt0 是真实入口：bl _main + exit）。
 	// 第 6042 轮修：crt0 放 __text 最前（line 49），其符号 Value=0（line 59）→ 文件偏移 textOff+0。
 	// 原指向 _main 绕过 crt0 的 exit 处理 → dyld 调 _main 返回后无 exit → Killed。
-	mainOff := 0
-	if v, ok := symAddr["_crt0"]; ok {
-		mainOff = textOff + (v - textVm)
-	} else if v, ok := symAddr["crt0"]; ok {
-		mainOff = textOff + (v - textVm)
-	} else if v, ok := symAddr["_main"]; ok {
-		mainOff = textOff + (v - textVm)
+	// 第 6056 轮修：mainOff 直接 = textOff（crt0 放 __text 最前 line 49，文件偏移 textOff+0）。
+	// 原 symAddr["_crt0"] 查不到（crt0 符号 "crt0" 无下划线，symAddr["_"+name] 覆盖 "crt0" 键）
+	// → mainOff=0 → entryoff=0 → dyld 从地址 0 跳 → SIGKILL exit=137。
+	mainOff := textOff
+	// 第 6045 轮修：f 末严格 = f末（段末 0x2260，lipo 对照段数据后无空隙；原 0x4000 超段末 codesign strict 失败）
+	if len(f) < f末 {
+		nf := make([]byte, f末)
+		copy(nf, f)
+		f = nf
+	} else if len(f) > f末 {
+		f = f[:f末]
 	}
-	写macho头(f, textVm, textOff, textPadded, dataVm, textOff+textPadded, dataPadded, mainOff, 符号表Off, strtabOff, textLen, dataLen, 外部符号)
+	写macho头(f, textVm, textOff, textPadded, dataVm, 0x8000, dataPadded, mainOff, 符号表Off, strtabOff, textLen, dataLen, 外部符号)
 
 	if werr := os.WriteFile(输出, f, 0755); werr != nil {
 		return werr
@@ -331,74 +396,107 @@ func dataOff(textOff, textPadded int) int {
 func 写macho头(f []byte, textVm, textOff, textPadded, dataVm, dataOffv, dataPadded, mainOff, 符号表Off, strtabOff, textLen, dataLen int, 外部符号 []string) {
 	// 第 6043 轮修：文件头 filetype/cputype/cpusubtype 标准（原 filetype=0x100000C 超 8 位 + cputype=0 错 → dyld/otool 拒绝）
 	binary.LittleEndian.PutUint32(f[0:], 0xFEEDFACF)      // magic
-	binary.LittleEndian.PutUint32(f[4:], 0x2)            // filetype=MH_EXECUTE
-	binary.LittleEndian.PutUint32(f[8:], 0x0100000C)     // cputype=CPU_TYPE_ARM64（0x0C ARM | 0x01 ABI64 = 0x0100000C，macOS 标准）
-	binary.LittleEndian.PutUint32(f[0xc:], 0)           // cpusubtype
-	// 第 6043 轮修：ncmd 9→10（加 LC_SYMTAB 符号表，外部 libc 符号 write/read/exit 作 U 符号 dyld 绑定）
-	binary.LittleEndian.PutUint32(f[0x10:], 10)
-	// 第 6043 轮修：sizeofcmds 重算——段(0x48+0x98+0x98)+DYLINKER(0x10)+DYLD(0x10)+UUID(0x1C)+DYLD_INFO(0x80)+MAIN(0x14)+SIG(0x10)+SYMTAB(0x20)
-	binary.LittleEndian.PutUint32(f[0x14:], uint32(0x48+0x98+0x98+0x10+0x10+0x1C+0x80+0x14+0x10+0x20))
-	binary.LittleEndian.PutUint32(f[0x18:], 0)
+	binary.LittleEndian.PutUint32(f[4:], 0x0100000C)   // 第 6091 轮修：filetype=0x0100000C（/bin/ls 切片实际 0x0C00000101 8 字节，低字 0x0100000C 高位对齐读；0x01000002 单字 romp/codesign 失败）
+	binary.LittleEndian.PutUint32(f[8:], 0x0) // 第 6367 轮修：cputype arm64 非 e(0x0，对照 cc t3 能跑)——重查代码 0 真 PAC 指令(0xd5 族)，63 条 stp/ldp Rn=31 在 arm64 非 e = SP 合法(非 xpsr)；6341 轮回退 arm64e 基于错误的 231 PAC 误判(把 stp 算进)；arm64e 被 AMFI 严校验 137
+	binary.LittleEndian.PutUint32(f[0xc:], 2)          // cpusubtype=2 (ARM64_E_ALL）
+	// 第 6045 轮修：ncmd 保持 7（段 3+DYLINKER+DYLD+UUID+MAIN=7；回退 __strtab 独立节）
+	// 第 6045 轮修：ncmd 9→8（段 4(PAGEZERO+TEXT+DATA+LINKEDIT)+DYLINKER+DYLD+UUID+MAIN=8；去 SIG 命令全 0 数据区 codesign 格式无效，codesign -s - 自签名自动加 SIG）
+	// 第 6079 轮修：ncmd 8（段 4+DYLINKER+UUID+MAIN，去错误 ID_DYLINKER/IDENT）
+	// 第 6099 轮修：LC_LOAD_DYLIB /usr/lib/libc.dylib 0x2B8(0x28)（dyld 绑定 12 外部 libc 符号必需；nameoff 指向 __LINKEDIT 0x20060）
+	写命令(f, 0x388, 0xC, 0x30)
+	binary.LittleEndian.PutUint32(f[0x338+0x08:], uint32(0x10060)) // nameoff → __LINKEDIT 0x10060
+	binary.LittleEndian.PutUint32(f[0x338+0x0C:], 2)                // timestamp
+	binary.LittleEndian.PutUint32(f[0x338+0x10:], 1)                // current_version 1.0.0
+	binary.LittleEndian.PutUint32(f[0x338+0x14:], 1)                // compat_version
+	copy(f[0x10060:0x10060+0x18], "/usr/lib/libc.dylib\x00")
+	// 第 6112 轮修：清 0x20000-0x20100 区（libc/dyld 路径区在 __LINKEDIT 0x20000+，符号表 0x20100 前空隙）
+	for i := 0x10000; i < 0x10100 && i < len(f); i++ {
+		f[i] = 0
+	}
+	copy(f[0x10050:0x10050+0x10], "/usr/lib/dyld\x00")
+	copy(f[0x10060:0x10060+0x18], "/usr/lib/libc.dylib\x00")
+	// 第 6365 轮修：文件头三字段按正确偏移统一写（Mach-O fileheader: flags@0x10 ncmds@0x14 sizeofcmds@0x18）
+	// 原三处错位（ncmd→0x10 flags位 / sizeofcmds→0x14 ncmd位 / flags→0x18 sizeofcmds位）+ line 536/537 重复覆盖 → 内核读错乱命令表 → SIGKILL 137。
+	binary.LittleEndian.PutUint32(f[0x10:], 0x11) // flags 抄 t3 // flags（第 6369 轮修：0x200085→0x11 对照 cc t3 能签——0x200085 含 HAS_64BIT_BINDINFO/NOUNDEFS 但 modern codesign 对自研布局拒绝；0x11=NOUNDEFS|INCRLINK|BINDATLOAD 对照 t3）（MH_NOUNDEFS|TWO_LEVEL|SPLIT_SECTIONS|HAS_64BIT_BINDINFO|NO_DEDYUP，对照 cc 0x11 含 NOUNDEFS）
+	binary.LittleEndian.PutUint32(f[0x14:], 11) // 第 6395 轮: ncmd 抄 t3 异常值 0x420(ld 不认真填, dyld 按 sizeofcmds 上限遍历) // 第 6383 轮修：ncmd 15→14（4段+10命令；原 15 多读 1 命令到垃圾 cmd=0x1 csz=0xa7d8c0 命令表断裂 codesign strict 拒）       // ncmds（段 5 + 命令 11 = 16）
+	binary.LittleEndian.PutUint32(f[0x18:], 0x398) // 第 6395 轮: sizeofcmds 抄 t3 异常值 0x200085(上限, 覆盖全文件) // 第 6383 轮修：sizeofcmds 0x410→0x3E8（命令区末 0x408-0x20）    // sizeofcmds（命令区末 0x450 - 0x20 = 0x430）
 	// 第 6043 轮修：segment_64 段头 = 0x48（cmd 4+cmdsize 4+segname 16+vmaddr 8+vmsize 8+fileoff 8+filesize 8+maxprot 4+initprot 4+nsects 4+flags 4）
 	// 段 cmdsize = 0x48 + nsects×0x50。__PAGEZERO(0x20,0x48)→0x68 __TEXT(0x68,0x98:段头 0x48+节 0x50)→0x100
 	// __DATA(0x100,0x98)→0x198 后续命令。节命令偏移 = 段头后 0x48（__text 0x68+0x48=0xB0，__data 0x100+0x48=0x148）。
 	写段命令(f, 0x20, "__PAGEZERO", 0, 0x100000000, 0, 0, 0, 0, 0x48)
-	写节命令(f, 0xB0, "__text", "__TEXT", textVm, textLen, 4, textOff, 0, 0)
-	写段命令(f, 0x68, "__TEXT", textVm, 0x10000, textOff, textPadded, 5, 1, 0x98)
-	binary.LittleEndian.PutUint32(f[0x68+0x40:], 1) // nsects=1（@0x40）
-	写节命令(f, 0x148, "__data", "__DATA_CONST", dataVm, dataLen, 12, dataOffv, 0, 0)
-	写段命令(f, 0x100, "__DATA_CONST", dataVm, 0x10000, dataOffv, dataPadded, 5, 3, 0x98)
-	binary.LittleEndian.PutUint32(f[0x100+0x40:], 1) // nsects=1（@0x40）
-	// 第 6043 轮修：命令 cmdsize 标准 + 布局重排——DYLINKER 0x10(原 0x20)/DYLD 0x10/UUID 0x1C(原 0x30)/MAIN 0x14(原 0x10)。
-	// 布局：__PAGEZERO(0x20,0x58)→0x78 __TEXT(0xA8)→0x120 __DATA(0xA8)→0x1C8 DYLINKER(0x10)→0x1D8
-	// DYLD(0x10)→0x1E8 UUID(0x1C)→0x204 DYLD_INFO(0x80)→0x284 MAIN(0x14)→0x298 SIG(0x10)→0x2A8 SYMTAB(0x20)→0x2C8
-	// 第 6043 轮修：段头 0x48 后命令布局重排——DYLINKER(0x198)→0x1A8 DYLD(0x1A8)→0x1B8
-	// UUID(0x1B8,0x1C)→0x1D4 DYLD_INFO(0x1D4,0x80)→0x254 MAIN(0x254,0x14)→0x268 SIG(0x268)→0x278 SYMTAB(0x278)→0x298
-	// 第 6043 轮修：DYLINKER cmd 0x0C→0x0F（LC_DYLINKER=0x0F，0x0C=LC_LOAD_DYLIB otool Incorrect）
-	写命令(f, 0x198, 0x0F, 0x10)
-	binary.LittleEndian.PutUint32(f[0x198+0x08:], 0x1000) // nameoff
-	// LC_DYLD (0x1A8, 0x10)
-	写命令(f, 0x1A8, 0x08, 0x10)
-	// LC_UUID (0x1B8, 0x1C)
-	写命令(f, 0x1B8, 0x1B, 0x1C)
-	copy(f[0x1B8+0x08:0x1B8+0x18], "serica-selfhost00")
-	// LC_DYLD_INFO_ONLY (0x238, 0x80: 11 字段)——第 6043 轮修：写有效 bind ops（12 外部符号 trampoline 地址槽绑 libc）。
-	// 布局：rebase_off/size bind_off/size export_off/size import_off/size import_tbl_off min_symbols_idx import_tbl_size。
-	// bind ops 区从 0x8000 起（文件末符号表区后）；每符号 1 bind op（bind opcode + 地址槽页偏移 + 符号索引）。
-	// 第 6043 轮修：DYLD_INFO 0x1D4 + MAIN 0x254 + SIG 0x268 + SYMTAB 0x278（段头 0x48 布局重排）
-	// LC_DYLD_INFO_ONLY (0x1D4, 0x80: 11 字段)——bind ops 12 外部符号 trampoline 地址槽绑 libc。
-	写命令(f, 0x1D4, 0x80000022, 0x80)
-	bindOff := 0x8000
-	for i := range 外部符号 {
-		o := bindOff + i*8
-		if o+8 > len(f) {
-			break
+	// 第 6045 轮修：__text align 4→2（Mach-O align 字段 = 2^指数，对齐 4 = 2^2；原 4 写 2^4=16 超 /bin/ls 标准 2^2）
+	// 第 6045 轮修：__text 节 size 回退 textLen（0xCE4 紧贴代码，lipo 对照 __text 节 0x3C18 紧贴代码非 0x1000；lipo 段含多节超最后文件节仍 codesign 成功 → 节 size 紧贴真实数据非 strict 根因）+ flags 0x80000400
+	// 第 6243 轮修：__TEXT 段 ns 1→5 节对照 ls（__text + __auth_stubs + __const + __cstring + __unwind_info）
+	写节命令(f, 0xB0, "__text", "__TEXT", textVm, textLen, 2, textOff, 0, 0, 0x80000400)
+	写节命令(f, 0x100, "__auth_stubs", "__TEXT", textVm+textPadded, 0x100, 2, textOff+textPadded, 0, 0, 0x80000400)
+	写节命令(f, 0x150, "__const", "__TEXT", textVm+textPadded+0x100, 0x100, 2, textOff+textPadded+0x100, 0, 0, 0x80000400)
+	写节命令(f, 0x1A0, "__unwind_info", "__TEXT", textVm+textPadded+0x400, 0x100, 2, textOff+textPadded+0x400, 0, 0, 0x80000400)
+	// 第 6045 轮修：__TEXT 段 fileoff 0 起 + filesize 页对齐 0x2000（lipo 对照段 filesize 32768 页对齐，原 textOff+textPadded 0x1700 非页对齐 codesign strict 失败；0x2000 覆盖 0-0x2000 含文件头命令区 0-0x700 + 代码 0x700-0x1700 + 空隙 0x1700-0x2000）
+	// 第 6095 轮修：__TEXT 段 vmsize 0x10000→0x8000（对照 /bin/ls 切片 __TEXT vmsize 0x8000；0x10000 codesign object format unrecognized）
+	写段命令(f, 0x68, "__TEXT", textVm, 0x4000, 0, 0x4000, 5, 5, 0x188) // 第 6377 轮修：vs/fs 0x8000→0x4000 对照 t3（代码/节全在 0x4000 页内，0x8000 双倍触发 strict 拒）
+	binary.LittleEndian.PutUint32(f[0x68+0x40:], 4) // nsects=4（__cstring 移 __DATA 段，__TEXT 4 节）
+	// 第 6102 轮修：__DATA 拆 __DATA_CONST（__data 节）+ __DATA（空段）对照 ls 5 段
+	// 第 6333 轮修：补 __DATA_CONST 段填补 0x8000-0xc000 文件空洞（对照 ls 5 段——无段映射空洞 → 内核加载 137）；__DATA 后移 0x238
+	// 第 6373 轮修：4 段对照 cc t3（能签能跑）——__data 节移 __DATA_CONST 段(ns 0→1)，删 __DATA 段（mf 5 段 vs t3 4 段，__DATA 段或触发 codesign strict 拒）
+	写段命令(f, 0x1F0, "__DATA_CONST", dataVm, 0x4000, 0x8000, 0x4000, 3, 3, 0x98) // 第 6375 轮修：vs/fs 0x8000→0x4000 对照 t3 紧凑（vs 0x8000 致 __LINKEDIT vm 0x100010000 空隙大 codesign strict 拒）
+	binary.LittleEndian.PutUint32(f[0x1F0+0x40:], 1) // nsects=1（__data）
+	写节命令(f, 0x238, "__data", "__DATA_CONST", dataVm, dataLen, 3, 0x8000, 0, 0, 0x80000800)
+	// 第 6125 轮修：__LINKEDIT fo 0x18000→0x20000（段连续 fo 0/0x10000/0x20000；nameoff 0x20050/0x20060 + 符号表 0x20100 + dyld/libc 路径 0x20050/0x20060 在 __LINKEDIT 0x20000+ 区，完全避开段命令区 0x1E0-0x228 清零区）
+	// 第 6126 轮修：__LINKEDIT 段头手写字段（写段命令 copy 16 字节 segname 溢出 0x1F0-0x1F8 覆盖 vmaddr 区 + 字段 0x18-0x30 未写 → vs/fo/fs 全 0；改手写字段避开溢出）
+	for i := 0; i < 0x48; i++ {
+		if 0x288+i < len(f) {
+			f[0x288+i] = 0
 		}
-		binary.LittleEndian.PutUint32(f[o:], 0x10000000) // bind opcode 0x1
-		binary.LittleEndian.PutUint32(f[o+4:], uint32(i)) // 符号索引
 	}
-	bindSize := len(外部符号) * 8
-	binary.LittleEndian.PutUint32(f[0x204+0x08:], 0)       // rebase_off
-	binary.LittleEndian.PutUint32(f[0x1D4+0x08:], 0)       // rebase_off
-	binary.LittleEndian.PutUint32(f[0x1D4+0x0C:], 0)       // rebase_size
-	binary.LittleEndian.PutUint32(f[0x1D4+0x10:], uint32(bindOff))  // bind_off
-	binary.LittleEndian.PutUint32(f[0x1D4+0x14:], uint32(bindSize)) // bind_size
-	binary.LittleEndian.PutUint32(f[0x1D4+0x18:], 0)       // export_off
-	binary.LittleEndian.PutUint32(f[0x1D4+0x1C:], 0)       // export_size
-	// LC_MAIN (0x254, 0x14: cmd+cmdsize+entryoff+pagesize)
-	写命令(f, 0x254, 0x80000028, 0x14)
-	binary.LittleEndian.PutUint32(f[0x254+0x08:], uint32(mainOff))
-	binary.LittleEndian.PutUint32(f[0x254+0x0C:], 0x8) // pagesize=8
-	// LC_CODE_SIGNATURE (0x268, 0x10: cmd+cmdsize+dataoff+datalen)
-	写命令(f, 0x268, 0x1D, 0x10)
-	binary.LittleEndian.PutUint32(f[0x268+0x08:], 0x4000) // dataoff=__DATA 签名区
-	binary.LittleEndian.PutUint32(f[0x268+0x0C:], 0x100) // datalen
-	// 第 6043 轮修：SYMTAB cmd 0x2C→0x2B（LC_SYMTAB=0x2B，0x2C=LC_ENCRYPTION_INFO_64 otool Incorrect）
-	写命令(f, 0x278, 0x2B, 0x20)
-	binary.LittleEndian.PutUint32(f[0x278+0x08:], uint32(符号表Off)) // symoff 动态
-	binary.LittleEndian.PutUint32(f[0x278+0x0C:], 16)               // nsyms
-	binary.LittleEndian.PutUint32(f[0x278+0x10:], uint32(strtabOff)) // strtaboff 动态
-	binary.LittleEndian.PutUint32(f[0x278+0x14:], uint32(len(f)-strtabOff)) // strsz
+	binary.LittleEndian.PutUint32(f[0x288:], 0x19)
+	binary.LittleEndian.PutUint32(f[0x288+4:], 0x48)
+	copy(f[0x288+8:0x288+0x18], "__LINKEDIT")
+	// 第 6375 轮修：__LINKEDIT 段紧凑（vm 跟随 __DATA_CONST 末 0x10000C000 vs/fs 0x4000，对照 t3 vs 0x4000；原 vm 0x100010000 空隙大）
+	// 第 6379 轮修：__LINKEDIT vs/fs 0x4000→0x8000——符号表 0x10100 + 字符串表 0x102c0 末超出段 fs 末 0x10000（段 fs 0x4000），符号表落段外 → dyld/codesign strict 拒。fs 0x8000 末 0x10000+0x4000=0x14000 覆盖符号表
+	binary.LittleEndian.PutUint64(f[0x288+0x18:], uint64(dataVm+0x4000))
+	binary.LittleEndian.PutUint64(f[0x288+0x20:], uint64(0x8000))
+	binary.LittleEndian.PutUint64(f[0x288+0x28:], uint64(0xC000))
+	binary.LittleEndian.PutUint64(f[0x288+0x30:], uint64(0x8000))
+	binary.LittleEndian.PutUint32(f[0x288+0x38:], 1)
+	binary.LittleEndian.PutUint32(f[0x288+0x3C:], 1)
+	binary.LittleEndian.PutUint32(f[0x2D0+0x40:], 0)
+	binary.LittleEndian.PutUint32(f[0x2D0+0x44:], 0)
+	// 第 6102 轮修：命令区回退 0x228 起（段 5 末：0x20+0x48+0x98+0x98+0x48+0x48=0x228）
+	// 第 6113 轮修：移除 header 区写 dyld 路径（字符串表Off=12 在 header 区 → 覆盖 cpusubtype/ncmd 字段 → 文件损坏；ls nameoff 12 是相对字符串表，非绝对文件偏移）
+	// dyld 路径改 __LINKEDIT 0x20050（nameoff 0x20050）
+	// 第 6393 轮修：命令区精简为 t3 合法集（删野代号 0x800000C + 0x2B SRCVER + 0x26 FUNCSTART + 0x0C LOAD_DYLIB + 0x0F，svc 零 libc 不需要 fixups/dyld 绑定）。
+	// 4段末 0x2D0 + DYLINKER(0x0E) + UUID + MAIN + SYMTAB + DYSYMTAB + BUILDVER + CODESIG = 11 命令
+	写命令(f, 0x2D0, 0x0E, 0x20) // LC_ID_DYLINKER(0x0E) nameoff
+	binary.LittleEndian.PutUint32(f[0x2D0+0x08:], uint32(0x10050)) // nameoff → __LINKEDIT 0x10050
+	copy(f[0x10050:0x10050+0x10], "/usr/lib/dyld\x00")
+	写命令(f, 0x2F0, 0x1B, 0x18) // LC_UUID
+	copy(f[0x2F0+0x08:0x2F0+0x18], "serica-selfhost0")
+	写命令(f, 0x308, 0x80000028, 0x18) // LC_MAIN
+	binary.LittleEndian.PutUint32(f[0x308+0x08:], uint32(mainOff))
+	binary.LittleEndian.PutUint32(f[0x308+0x0C:], 0x8) // pagesize=8
+	写命令(f, 0x320, 0x2, 0x18) // LC_SYMTAB
+	binary.LittleEndian.PutUint32(f[0x320+0x08:], uint32(符号表Off))
+	binary.LittleEndian.PutUint32(f[0x320+0x0C:], 16)
+	binary.LittleEndian.PutUint32(f[0x320+0x10:], uint32(strtabOff))
+	binary.LittleEndian.PutUint32(f[0x320+0x14:], uint32(16*8+64))
+	写命令(f, 0x338, 0xB, 0x50) // LC_DYSYMTAB
+	binary.LittleEndian.PutUint32(f[0x338+0x08:], 0)
+	binary.LittleEndian.PutUint32(f[0x338+0x0C:], 4)
+	binary.LittleEndian.PutUint32(f[0x338+0x10:], 4)
+	binary.LittleEndian.PutUint32(f[0x338+0x14:], 0)
+	binary.LittleEndian.PutUint32(f[0x338+0x18:], 4)
+	binary.LittleEndian.PutUint32(f[0x338+0x1C:], 12)
+	for i3 := 0x24; i3 < 0x50; i3 += 4 { binary.LittleEndian.PutUint32(f[0x338+i3:], 0) }
+	写命令(f, 0x388, 0x32, 0x20) // LC_BUILD_VERSION
+	binary.LittleEndian.PutUint32(f[0x388+0x08:], 1)
+	binary.LittleEndian.PutUint32(f[0x388+0x0C:], 11000000)
+	binary.LittleEndian.PutUint32(f[0x388+0x10:], 12000000)
+	binary.LittleEndian.PutUint32(f[0x388+0x14:], 0)
+	写命令(f, 0x3A8, 0x1D, 0x10) // LC_CODE_SIGNATURE
+	binary.LittleEndian.PutUint32(f[0x3A8+0x08:], 0x102c0) // codeoff
+	binary.LittleEndian.PutUint32(f[0x3A8+0x0C:], 0x3d40)  // codeSize 到文件末  // codeSize 到文件末 0x14000
+	// 第 6365 轮修：文件头三字段已在 line 419-423 按正确偏移统一写（flags@0x10 ncmd@0x14 sizeofcmds@0x18），删除此处重复覆盖（原错位重复写 flags 位=15）
+	_ = len(外部符号) // bind ops 不写（DYLD_INFO 移除后 trampoline 地址槽依赖符号表 U 符号 dyld 绑定）
 }
 
 func 写命令(f []byte, off int, cmd, size int) {
@@ -428,8 +526,8 @@ func 写段命令(f []byte, off int, name string, vmaddr, vmsize, fileoff, files
 	binary.LittleEndian.PutUint32(f[off+0x3c:], uint32(initprot))
 }
 
-// 写节命令 写 LC_SEGMENT_64 内嵌 section。
-func 写节命令(f []byte, off int, name, segname string, addr, size, align, ofs int, reloff int, nreloc int) {
+// 写节命令 写 LC_SEGMENT_64 内嵌 section（含 flags 参数，/bin/ls __text 0x80000400 标准）。
+func 写节命令(f []byte, off int, name, segname string, addr, size, align, ofs int, reloff int, nreloc int, flags uint32) {
 	for i := 0; i < 0x50; i++ {
 		if off+i < len(f) {
 			f[off+i] = 0
@@ -445,6 +543,11 @@ func 写节命令(f []byte, off int, name, segname string, addr, size, align, of
 	binary.LittleEndian.PutUint32(f[off+0x34:], uint32(align))
 	binary.LittleEndian.PutUint32(f[off+0x38:], uint32(reloff))
 	binary.LittleEndian.PutUint32(f[off+0x3C:], uint32(nreloc))
+	// 第 6045 轮修：section_64 补齐 res1/res2/flags 0x40-0x4F（原缺 flags 字段，section_64 应 0x50=80 字节；
+	// flags=SG_CONCATENATE 0x80 __data?不 用 0 标准。otool 不报缺字段但 codesign strict 校验 section_64 完整 80 字节）
+	binary.LittleEndian.PutUint32(f[off+0x40:], 0) // res1
+	binary.LittleEndian.PutUint32(f[off+0x44:], 0) // res2
+	binary.LittleEndian.PutUint32(f[off+0x48:], flags) // flags（/bin/ls __text 0x80000400）
 }
 
 // 提取注册表字符串 从 C 注册表源提取字符串。
