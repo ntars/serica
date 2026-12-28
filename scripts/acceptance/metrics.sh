@@ -129,3 +129,8 @@ print(f'metrics：已写入 {OUT}（{len(got)} 项）')
 for k, v in sorted(got.items()):
     print(f'  {k}: {v}')
 PY
+
+# 示例来源口径（待做清单 §2.2 T-03）：
+#   tests/示例 20 文件 = 10 例（每例 .serica + .expected）
+#   examples/ 20 文件 = 10 例
+#   两处独立计数，不可相加为「20 例」；「示例 N」以 tests/示例 为准。

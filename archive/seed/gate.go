@@ -53,15 +53,15 @@ func runGate(args []string) int {
 
 	// 一次性跑全量套件：一致性运行器按「层已实现」跳过未开层（词法→语法→名字→类型→语义），
 	// 已开层全绿才算 PASS（手册 §9.2 反谎报：0 条执行不算通过）。
-	一致性 := []string{"run", "./seed", "test", "tests/一致性/"}
+	一致性 := []string{"run", "./archive/seed", "test", "tests/一致性/"}
 	_ = full
 
 	items := []gateItem{
 		{"build", func() error { return runCmd("go", "build", "./...") }},
-		{"vet", func() error { return runCmd("go", "vet", "./seed/...") }},
+		{"vet", func() error { return runCmd("go", "vet", "./archive/seed/...") }},
 		{"test", func() error { return runCmd("go", "test", "./...") }},
 		{"consistency", func() error { return runCmd("go", 一致性...) }},
-		{"version", func() error { return runCmd("go", "run", "./seed", "version", "--check") }},
+		{"version", func() error { return runCmd("go", "run", "./archive/seed", "version", "--check") }},
 		{"nowords", checkNoBinaries},
 	}
 

@@ -45,7 +45,7 @@ func 链接arm64(源码 string, 输出 string, 文本文表 []string) error {
 	}
 	// crt0 放最前
 	crt0Len := len(crt0.Code)
-	t.Code = append(append(crt0.Code, t.Code...))
+	t.Code = append(crt0.Code, t.Code...)
 	// crt0 符号偏移 = 0；原符号整体后移 len(crt0)
 	for _, s := range t.Syms {
 		s.Value += crt0Len
@@ -418,7 +418,7 @@ func 写macho头(f []byte, textVm, textOff, textPadded, dataVm, dataOffv, dataPa
 	// 第 6365 轮修：文件头三字段按正确偏移统一写（Mach-O fileheader: flags@0x10 ncmds@0x14 sizeofcmds@0x18）
 	// 原三处错位（ncmd→0x10 flags位 / sizeofcmds→0x14 ncmd位 / flags→0x18 sizeofcmds位）+ line 536/537 重复覆盖 → 内核读错乱命令表 → SIGKILL 137。
 	binary.LittleEndian.PutUint32(f[0x10:], 0x11) // flags 抄 t3 // flags（第 6369 轮修：0x200085→0x11 对照 cc t3 能签——0x200085 含 HAS_64BIT_BINDINFO/NOUNDEFS 但 modern codesign 对自研布局拒绝；0x11=NOUNDEFS|INCRLINK|BINDATLOAD 对照 t3）（MH_NOUNDEFS|TWO_LEVEL|SPLIT_SECTIONS|HAS_64BIT_BINDINFO|NO_DEDYUP，对照 cc 0x11 含 NOUNDEFS）
-	binary.LittleEndian.PutUint32(f[0x14:], 12) // ncmd=实际命令数12 // 第 6395 轮: ncmd 抄 t3 异常值 0x420(ld 不认真填, dyld 按 sizeofcmds 上限遍历) // 第 6383 轮修：ncmd 15→14（4段+10命令；原 15 多读 1 命令到垃圾 cmd=0x1 csz=0xa7d8c0 命令表断裂 codesign strict 拒）       // ncmds（段 5 + 命令 11 = 16）
+	binary.LittleEndian.PutUint32(f[0x14:], 11) // 第 6395 轮: ncmd 抄 t3 异常值 0x420(ld 不认真填, dyld 按 sizeofcmds 上限遍历) // 第 6383 轮修：ncmd 15→14（4段+10命令；原 15 多读 1 命令到垃圾 cmd=0x1 csz=0xa7d8c0 命令表断裂 codesign strict 拒）       // ncmds（段 5 + 命令 11 = 16）
 	binary.LittleEndian.PutUint32(f[0x18:], 0x398) // 第 6395 轮: sizeofcmds 抄 t3 异常值 0x200085(上限, 覆盖全文件) // 第 6383 轮修：sizeofcmds 0x410→0x3E8（命令区末 0x408-0x20）    // sizeofcmds（命令区末 0x450 - 0x20 = 0x430）
 	// 第 6043 轮修：segment_64 段头 = 0x48（cmd 4+cmdsize 4+segname 16+vmaddr 8+vmsize 8+fileoff 8+filesize 8+maxprot 4+initprot 4+nsects 4+flags 4）
 	// 段 cmdsize = 0x48 + nsects×0x50。__PAGEZERO(0x20,0x48)→0x68 __TEXT(0x68,0x98:段头 0x48+节 0x50)→0x100

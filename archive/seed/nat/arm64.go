@@ -325,7 +325,7 @@ func (f *函数) 字段序(记录类型, 字段名 string) int {
 		return -1
 	}
 	for i, 字 := range 表 {
-		if 字.Key == 字段名 || 字.Key == 字段名 {
+		if 字.Key == 字段名 {
 			return i
 		}
 	}
@@ -335,12 +335,12 @@ func (f *函数) 字段序(记录类型, 字段名 string) int {
 // 基记录类型 从基槽名在参数/局部里查其类型（记录类型的类型名）。
 func (f *函数) 基记录类型(基名 string) string {
 	for _, 参 := range f.Params {
-		if 参.Key == 基名 || 参.Key == 基名 {
+		if 参.Key == 基名 {
 			return 参.Type
 		}
 	}
 	for _, 局 := range f.Locals {
-		if 局.Key == 基名 || 局.Key == 基名 {
+		if 局.Key == 基名 {
 			return 局.Type
 		}
 	}

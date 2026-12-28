@@ -17,7 +17,7 @@ BIN=/tmp/serica_selfhost_$$
 if VOUT=$(python3 scripts/acceptance/gen-variants.py --check 2>&1); then
   echo "selfhost 变体一致性: $VOUT"
 else
-  echo "selfhost 变体一致性: FAIL（$VOUT）"; fail21=1
+  echo "selfhost 变体一致性: FAIL（${VOUT}）"; fail21=1
 fi
 
 
@@ -340,7 +340,14 @@ while i < len(src):
     elif live:
         for w, t, n in KW:
             if src[i:i+n] == w:
-                hit = (t, n); break
+                # 块开头词需带冒号(对照块诊断.serica: 匹配：/函数：/循环：等)
+                # 段结束(t=7)/停止循环(t=15)/跳过本次(t=16)/汇编结束(t=17) 不需冒号
+                # 通用(t=14) 不需冒号(块开头但后不带冒号)
+                if t in (5,6,8,9,10,11,12,13):
+                    if i+n < len(src) and src[i+n] == '：':
+                        hit = (t, n+1); break
+                else:
+                    hit = (t, n); break
         if hit:
             types.append(hit[0]); vals.append(i + 1); i += hit[1] - 1
         elif c == '。':

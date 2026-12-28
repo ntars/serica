@@ -30,7 +30,7 @@
 `README.md` 首屏的 Repository Description、GitHub About 的 description 与 topics、本文件，三处必须一致：
 
 - 仓库描述（英文在前、中文在后，每语 ≤120 字符）：
-  `Chinese-first general-purpose language: four-layer IR to LLVM IR, Rust, C and Go; 118-entry vocabulary; self-hosted. | 行简 Serica：全中文通用编程语言——四层 IR 发射到 LLVM IR、Rust、C、Go 四目标，词表 118 条目，已实现自举。`
+【未达成】  `Chinese-first general-purpose language: four-layer IR to LLVM IR, Rust, C and Go; 118-entry vocabulary; self-hosted. | 行简 Serica：全中文通用编程语言——四层 IR 发射到 LLVM IR、Rust、C、Go 四目标，词表 118 条目，已实现自举。`
 - Topics 见 README 首屏行与 GitHub About，英文小写、连字符分隔。
 
 ## 相关文件

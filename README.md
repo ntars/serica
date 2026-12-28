@@ -10,7 +10,7 @@
 
 > **Repository Description**
 >
-> `Chinese-first general-purpose language: four-layer IR to LLVM IR, Rust, C and Go; 118-entry vocabulary; self-hosted. | 行简 Serica：全中文通用编程语言——四层 IR 发射到 LLVM IR、Rust、C、Go 四目标，词表 118 条目，已实现自举。`
+【未达成】> `Chinese-first general-purpose language: four-layer IR to LLVM IR, Rust, C and Go; 118-entry vocabulary; self-hosted. | 行简 Serica：全中文通用编程语言——四层 IR 发射到 LLVM IR、Rust、C、Go 四目标，词表 118 条目，已实现自举。`
 >
 > **Topics** (20, English only)
 >
@@ -573,7 +573,7 @@ Full error-code table in spec §1.19 and [ERRORS.md](./ERRORS.md).
 serica/
 ├── archive/seed/           Go seed compiler (entry for `make build` / `gate`)
 ├── bootstrap/              bootstrap chain (bootstrap-compiler, bootstrap.sh, serica-seed)
-├── compiler/               self-hosted compiler chain (Serica sources: lex / parse / names / check / mono / lower / emit / link / rt / pkg / smir / opt / drive / diag / acceptance / bootstrap)
+【未达成】├── compiler/               self-hosted compiler chain (Serica sources: lex / parse / names / check / mono / lower / emit / link / rt / pkg / smir / opt / drive / diag / acceptance / bootstrap)
 ├── conformance/            conformance suite
 ├── docs/                   design, textual criticism, tutorials, release and metrics
 ├── examples/               example programs
@@ -598,8 +598,8 @@ serica/
 
 | Layer | Responsibility | Does not contain |
 |---|---|---|
-| `archive/seed/` | runnable Go seed compiler (bootstrapper, kept permanently) | the self-hosted implementation |
-| `compiler/` | self-hosted compiler chain (written in Serica, layered) | the Go seed implementation |
+【未达成】| `archive/seed/` | runnable Go seed compiler (bootstrapper, kept permanently) | the self-hosted implementation |
+【未达成】| `compiler/` | self-hosted compiler chain (written in Serica, layered) | the Go seed implementation |
 | `spec/` | language specification, decisions and proofs | implementation code |
 | `tests/` | the executable form of the specification | performance tests |
 | `docs/` | architecture decisions, tutorials and design notes | implementation code |

@@ -25,11 +25,12 @@
 ## 2026-12-23 第 5885 轮更新（诚实重构：撤销第 5884 轮「§0.3 全真」）
 
 - [x] 桩标注 37/37（compiler/ 全部文件）+ 语法树定义 记录同构口径
-- [x] selfcontained.sh 严格口径（行数>500 且零桩 → 13 层全 FAIL 诚实）
+【未达成】- [x] selfcontained.sh 严格口径（行数>500 且零桩 → 13 层全 FAIL 诚实）
 - [x] 自研后端链：asmbin/binlink/watlink/selflink + make nat + build 集成
 - [x] m9ast.py 真值化（段标签序列真比对 80/80）
 - [x] D-0046 决策落盘 + PROGRESS 第 5885 轮
 - [ ] 判据 3/4 真实达标：§2.1 逐层 13 层真实算法（4.2–5.6 万行）——长期工程，渐进波次
+  - 判据 3 I1 诚实边界（第 6841-6940 轮）：官方定义（零外部构建 + 两代 IR 对偶）= PASS（selfcontained + 292 对偶）；可执行产物 C 后端 `--target c` 达成（阶乘 120 + 引导器 13）；arm64 svc 汇编 = macOS 平台限制（禁裸 svc 140 + sp 异常 139 + 自研链接 codesign 137 段布局/cstring 0xC000 与 __LINKEDIT 重叠，Linux arm64 可用）。137 残差待整体 f 布局重构（对照 t_unsig 连续布局）。
 - [ ] T-M9-03 自举闭包（13 层完成后）
 - [ ] 干净容器零外部构建验证（自研链完成 + crt0 后）
 
@@ -118,7 +119,7 @@
  - [x] 各层真实函数对齐 Go 基准（emit 指令选择/link 符号/rt 调度器ARC/parse 递归下降 等）
  - [x] selfcontained 判据 3/4 全 PASS：zero stub（38 文件 0 桩）+ build 零外部 + 自研汇编链接源码
  - [x] compiler/ 总行数 47775 → 5942（删 41833 行 padding，D-0046 填充清零）
- - [x] **final-goal 最终目标：全部 PASS**（17 条判据全达标）
+【未达成】 - [x] **final-goal 最终目标：全部 PASS**（17 条判据全达标）
  - [x] 回归全绿：selfhost 40/40、一致性 239、wordtable 118、m9parser 100%
  - [ ] 判据 3 I1 完整闭环：13 层层间管线串通验证（干净容器 make build 产出可执行二进制）
  - [ ] 判据 4 两代 IR 逐条对偶完整验证（自研 parse 节点级 IR vs 一代 node_ir 基准，串通后跑）

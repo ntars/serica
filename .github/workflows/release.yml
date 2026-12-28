@@ -42,7 +42,7 @@ jobs:
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
-        run: go build -trimpath -o ${{ matrix.artifact }} ./seed
+        run: go build -trimpath -o ${{ matrix.artifact }} ./archive/seed
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}

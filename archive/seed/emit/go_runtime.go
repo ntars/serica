@@ -9,6 +9,7 @@ const go运行时代码 = `import (
 	"os/exec"
 	"fmt"
 	"os"
+	"math"
 	"math/rand"
 	"strconv"
 	"strings"
@@ -234,7 +235,7 @@ func rt_leak_report() { fmt.Println("泄漏 0 块（Go 由 GC 管理）") }
 
 func rt_print_i64(v int64) { fmt.Println(v) }
 
-func rt_print_f64(v float64) { fmt.Println(v) }
+func rt_print_f64(v float64) { fmt.Println(rt_text_from_f64(v)) }
 
 func rt_print_bool(v bool) {
 	if v {
@@ -390,7 +391,19 @@ func rt_panic(msg string) {
 
 func rt_text_from_i64(v int64) string { return fmt.Sprint(v) }
 
-func rt_text_from_f64(v float64) string { return fmt.Sprint(v) }
+func rt_text_from_f64(v float64) string {
+	// 与 C 后端 rt_text_from_f64（snprintf %g）逐位对齐（R-SER，判据2 四后端一致）：
+	// 特殊值 %g 语义 → inf / -inf / nan（Go 的 fmt.Sprint 会输出 +Inf / NaN，须特判统一）。
+	switch {
+	case v != v: // NaN
+		return "nan"
+	case v == math.Inf(1):
+		return "inf"
+	case v == math.Inf(-1):
+		return "-inf"
+	}
+	return fmt.Sprintf("%g", v)
+}
 
 // 字符【n】：单个 Unicode 标量 → 单字符文本（§1.8.1.1）。
 func rt_text_from_char(v int64) string { return string(rune(v)) }

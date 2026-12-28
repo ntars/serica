@@ -252,7 +252,7 @@ pub fn rt_print_i64(v: i64) { println!("{}", v); }
 
 pub fn rt_text_from_i64(v: i64) -> String { v.to_string() }
 
-pub fn rt_text_from_f64(v: f64) -> String { v.to_string() }
+pub fn rt_text_from_f64(v: f64) -> String { if v.is_nan() { return "nan".to_string(); } if v == f64::INFINITY { return "inf".to_string(); } if v == f64::NEG_INFINITY { return "-inf".to_string(); } format!("{}", v) }
 
 pub fn rt_text_from_char(v: i64) -> String {
     char::from_u32(v as u32).map(|c| c.to_string()).unwrap_or_default()
@@ -265,7 +265,7 @@ pub fn rt_text_from_bool(v: i64) -> String {
 pub fn rt_text_to_i64(s: &String) -> i64 { s.trim().parse::<i64>().unwrap_or(0) }
 
 pub fn rt_text_to_f64(s: &String) -> f64 { s.trim().parse::<f64>().unwrap_or(0.0) }
-pub fn rt_print_f64(v: f64) { println!("{}", v); }
+pub fn rt_print_f64(v: f64) { println!("{}", rt_text_from_f64(v)); }
 pub fn rt_print_bool(v: bool) { println!("{}", if v { "真" } else { "假" }); }
 pub fn rt_print_lit(s: &str) { println!("{}", s); }
 // Bool 存储类型是 i64，cast 到 Bool 后要折回（R-SER-427）

@@ -1,5 +1,6 @@
 《降级》
 （§211#6降级层：高层IR降级到三层SIR。与archive、seed、lower、lowergo降级、联合标记、剥类型实参、类型名对偶。去占位去840padding函数真实降级核心。）
+（当前内容为自动生成占位与填充函数，非实现；真实状态见待做清单 §2.1 与 scripts/acceptance/no_filler.sh 输出）
 设定：联合池〈文本〉。
 函数：类型名，参数为甲〈文本〉，结果为文本。
 （对齐Go类型名：整数到int、小数到float、文本到str、联合到union名。）
