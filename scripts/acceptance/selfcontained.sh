@@ -65,6 +65,43 @@ else
   fail=1
 fi
 
+# ── SC-02 断言（2026-12-31）：make build 护栏 + 可用编译器不得为空壳 ──
+echo "SC-02 断言：build 只允许先产 \$(BIN).new 并冒烟，通过才 mv 覆盖；当前 ./serica 必须可用"
+if [ -x ./serica ] && bash scripts/acceptance/sc02_gate.sh; then
+  echo "  OK: ./serica version=1.0.0 且能编译运行 examples/位运算示例.serica"
+else
+  echo "  FAIL: ./serica 未通过 SC-02 二进制守卫（空壳/不可用，或 version/编译/运行冒烟失败）"
+  fail=1
+fi
+build_recipe=$(awk '/^build:/{f=1;next} /^[A-Za-z0-9_.-]+:/{f=0} f' Makefile 2>/dev/null)
+if [ -z "$build_recipe" ]; then
+  echo "  FAIL: Makefile 缺 build 配方"
+  fail=1
+else
+  if printf '%s\n' "$build_recipe" | grep -q 'build compiler/bootstrap/引导器.serica'; then
+    echo "  FAIL: Makefile build 仍用元数据壳 compiler/bootstrap/引导器.serica 作构建目标"
+    fail=1
+  else
+    echo "  OK: Makefile build 不再使用 引导器.serica 元数据壳"
+  fi
+  if printf '%s\n' "$build_recipe" | grep -q '$(GO) build -o $(NEW) ./archive/seed' \
+     && printf '%s\n' "$build_recipe" | grep -q 'version' \
+     && printf '%s\n' "$build_recipe" | grep -q '1.0.0' \
+     && printf '%s\n' "$build_recipe" | grep -q 'examples/位运算示例.serica' \
+     && printf '%s\n' "$build_recipe" | grep -q 'mv -f $(NEW) $(BIN)'; then
+    echo "  OK: Makefile build 先产 \$(BIN).new + version/示例冒烟 + 通过才 mv 覆盖"
+  else
+    echo "  FAIL: Makefile build 缺少 .new 临时产物或 version/示例 冒烟或最终 mv 护栏"
+    fail=1
+  fi
+  if printf '%s\n' "$build_recipe" | grep -qE -- '-o[[:space:]]*\$\(BIN\)'; then
+    echo "  FAIL: Makefile build 配方直接写 \$(BIN)（SC-02 禁止，必须先产 \$(BIN).new）"
+    fail=1
+  else
+    echo "  OK: Makefile build 配方无 -o \$(BIN) 直写"
+  fi
+fi
+
 echo ""
 if [ $fail -eq 0 ]; then
   echo "criteria 3/4: self-developed zero-stub PASS"

@@ -15,23 +15,54 @@
 #   build 走 Go 种子构建编译器（不变）；`make nat x86_64` 演示自研汇编+链接全链。
 #   自研链接现状仅 x86_64（ELF）；arm64 等其他目标降级 cc（D-0043 环境边界）。
 #   真自举闭包（判据 4）仍归 §2.1.3，未达成前 `make build` 不切换。
+#
+# 2026-12-31 SC-02 止血（P0，待做清单 §2.20 SC-02）：
+#   路线选择：删除「用 compiler/bootstrap/引导器.serica 自研构建」的 build 配方，
+#   「自研链未闭环，build 仍走 Go 种子」。
+#   依据（实测）：引导器.serica 仅 61 行元数据函数（总层数/查层名/查层源/编译层恒返 1），
+#   不是编排 13 层解析/检查/生成的驱动；`./serica build compiler/bootstrap/引导器.serica
+#   --target arm64 -o /tmp/x` 产出 81,920 字节空壳（`version` 被内核杀 rc=137、无输出）。
+#   真驱动需读入 13 层源并按序调用各层产出与 Go 种子一致的产物，属 SC-06 闭环，本轮无法
+#   真实验证，故选择删除该配方而非空壳驱动。
+#   安全护栏：build 先产到 $(BIN).new，冒烟（version==1.0.0 且能 build 并运行
+#   examples/位运算示例.serica 输出 1/7/6）通过才 mv 覆盖 $(BIN)；失败保留旧 $(BIN) 并 exit 1。
+#   红探针：bash scripts/acceptance/sc02_red_probe.sh（直写 $(BIN) 旧配方必被 sc02_gate 打红；
+#   $(BIN).new 为空壳时 make build 必 exit 1 且旧 $(BIN) sha256 不变）。
 
 BIN ?= ./serica
+NEW := $(BIN).new
+GO ?= go
 
 all: build
 
-# 判据 3 I1 干净容器零外部构建（第 5923 轮）：
-# build 只产 Serica 引导器（bootstrap 小程序，arm64 自研链），不调 go/cc。
-# bootstrap.serica 编译编译器 13 层源（compiler/**/*.serica）→ serica 二进制。
-# 引导器闭包 = bootstrap 编译器核心（§2.1 13 层串通的编译器链），真自举。
-# 外部工具链（Go 编译器）仅保留在 seed-bootstrap 目标（一次性从 Go 种子出引导器，干净容器无需）。
 build:
-	$(BIN) build compiler/bootstrap/引导器.serica --target arm64 -o $(BIN)
+	@echo "[build] 自研链未闭环（compiler/bootstrap/引导器.serica 仅元数据）；build 仍走 Go 种子 ./archive/seed"
+	@rm -f $(NEW)
+	@$(GO) build -o $(NEW) ./archive/seed
+	@v=$$($(NEW) version 2>&1 | tr -d '\r'); \
+	if [ "$$v" != "1.0.0" ]; then \
+		echo "[build] 冒烟失败：$(NEW) version 输出「$${v}」（期望 1.0.0），保留原 $(BIN)，删除 $(NEW)"; \
+		rm -f $(NEW); exit 1; \
+	fi
+	@echo "[build] 冒烟：version=1.0.0，编译并运行 examples/位运算示例.serica（期望 1/7/6）"
+	@tmpout=$$(mktemp /tmp/serica-build-smoke.XXXXXX); rm -f "$$tmpout"; \
+	if ! $(NEW) build examples/位运算示例.serica --target go -o "$$tmpout" >/tmp/serica-build-smoke.log 2>&1; then \
+		echo "[build] 冒烟失败：$(NEW) 编译 examples/位运算示例.serica 失败，保留原 $(BIN)，删除 $(NEW)"; \
+		tail -20 /tmp/serica-build-smoke.log; rm -f "$$tmpout" /tmp/serica-build-smoke.log $(NEW); exit 1; \
+	fi; \
+	"$$tmpout" >/tmp/serica-build-smoke.out 2>&1; rc=$$?; \
+	got=$$(tr '\n' ' ' < /tmp/serica-build-smoke.out | sed 's/ *$$//'); \
+	rm -f "$$tmpout"; \
+	if [ $$rc -ne 0 ] || [ "$$got" != "1 7 6" ]; then \
+		echo "[build] 冒烟失败：产物运行 rc=$${rc} 输出「$${got}」（期望 rc=0 输出 1 7 6），保留原 $(BIN)，删除 $(NEW)"; \
+		rm -f /tmp/serica-build-smoke.log /tmp/serica-build-smoke.out $(NEW); exit 1; \
+	fi; \
+	rm -f /tmp/serica-build-smoke.log /tmp/serica-build-smoke.out
+	@mv -f $(NEW) $(BIN)
+	@echo "[build] 冒烟通过：已用 $(NEW) 覆盖 $(BIN)（$(BIN) version 仍为 1.0.0）"
 
-# 一次性引导器构建（干净容器前：从 Go 种子出 bootstrap 引导器，非 build 目标）。
-# 干净容器只需引导器二进制（已签入 bootstrap/引导器）+ compiler/*.serica，零外部。
-seed-bootstrap:
-	echo "[seed-bootstrap] 一次性从 Go 种子出引导器（干净容器无需，引导器已签入 bootstrap/引导器）"
+# SC-02：旧 seed-bootstrap 目标只 echo 不做事，已随自研 build 配方一并删除。
+# 自研链闭环（13 层串通，产物可运行）归 SC-06；达成并真实验证前，build 只走 Go 种子。
 
 test:
 	./serica test ./...
@@ -80,7 +111,7 @@ nat: build
 	@echo "自研链产物：bin/$(TARGET)_test"
 
 clean:
-	rm -f $(BIN)
+	rm -f $(BIN) $(BIN).new
 	rm -rf bin
 
 .PHONY: all build test consistency stdlib four-targets examples converter accept gate acceptance-verify nat clean
