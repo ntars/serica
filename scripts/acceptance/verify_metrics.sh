@@ -95,11 +95,24 @@ if grep -q 'exec.Command(cc' archive/seed/main.go archive/seed/nat/link.go 2>/de
 if grep -q 'codesign' archive/seed/nat/arm64link.go 2>/dev/null; then ext+=("codesign"); fi
 if [ "${#ext[@]}" -gt 0 ]; then ext_used=true; else ext_used=false; fi
 
+# ── 7b. 判据 3/4 严格口径 + 默认/自研运行结论（SC-07）──
+if bash scripts/acceptance/criteria34_strict.sh >/tmp/verify_metrics_c34.$$ 2>&1; then
+  c34=PASS
+else
+  c34=FAIL
+fi
+rm -f /tmp/verify_metrics_c34.$$
+if [ "$native_default" = "true" ]; then native_default_s="PASS_EXTERNAL_CLANG"; else native_default_s="FAIL"; fi
+if [ "$native_arm64" = "true" ]; then native_selfdev_s="PASS"; else native_selfdev_s="FAIL"; fi
+if [ "$c34" = "PASS" ]; then criteria_reason="自研链产物可运行 + 零外部工具链 + 零桩"; else criteria_reason="自研 arm64 链产物不可运行（build 81920 字节、run rc=137）；Makefile build 仍调外部 go；compiler 28 文件含占位/桩/padding 字样"; fi
+if [ "$c34" = "PASS" ] && [ "$cons_failed" -eq 0 ] && [ "$std_failed" -eq 0 ]; then final_s=PASS; else final_s=FAIL; fi
+
 # ── 8. 对比 docs/metrics.json ──
 CATS=$(IFS=,; echo "${ext[*]}")
 export METRICS compiler_files compiler_lines placeholder_files \
   cons_pass cons_total cons_failed std_pass std_total std_failed \
-  sh_pass sh_skip sh_fail sh_total native_default native_arm64 ext_used CATS
+  sh_pass sh_skip sh_fail sh_total native_default native_arm64 ext_used CATS \
+  c34 native_default_s native_selfdev_s criteria_reason final_s
 python3 - "$METRICS" <<'PY'
 import json, os, sys
 path = sys.argv[1]
@@ -124,7 +137,12 @@ expect = {
     'selfhost_total': int(os.environ['sh_total']),
     'native_run_default_ok': os.environ['native_default'] == 'true',
     'native_run_arm64_selfdev_ok': os.environ['native_arm64'] == 'true',
+    'native_run_default': os.environ['native_default_s'],
+    'native_run_selfdev': os.environ['native_selfdev_s'],
     'external_toolchains_used': os.environ['ext_used'] == 'true',
+    'criteria_3_4': os.environ['c34'],
+    'criteria_3_4_reason': os.environ['criteria_reason'],
+    'final_goal': os.environ['final_s'],
 }
 ext = [x for x in os.environ['CATS'].split(',') if x]
 bad = []

@@ -18,7 +18,13 @@
   "native_run_default_ok": true,
   "native_run_default_note": "llvm-ir 经外部 clang 编译运行成功（输出 1/7/6）；不是自研链",
   "native_run_arm64_selfdev_ok": false,
-  "native_run_arm64_selfdev_note": "自研 arm64 链链接后签名失败（svc 系统调用需签名），rc=255",
+  "native_run_arm64_selfdev_note": "自研 arm64 链 build 产出 81,920 字节产物（签名失败提示），产物运行 rc=137；serica run --target arm64 rc=255",
+  "native_run_default": "PASS_EXTERNAL_CLANG",
+  "native_run_selfdev": "FAIL",
   "external_toolchains_used": true,
-  "external_toolchains": ["go", "clang", "rustc", "cc", "codesign"]
+  "external_toolchains": ["go", "clang", "rustc", "cc", "codesign"],
+  "criteria_3_4": "FAIL",
+  "criteria_3_4_reason": "自研 arm64 链产物不可运行（build 81920 字节、run rc=137）；Makefile build 仍调外部 go；compiler 28 文件含占位/桩/padding 字样",
+  "final_goal": "FAIL",
+  "final_goal_note": "严格口径 17 条判据未达标；见 bash scripts/acceptance/final-goal.sh 与 criteria34_strict.sh"
 }
