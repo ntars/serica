@@ -1,0 +1,8 @@
+{
+  "schema": "serica-exercise/1",
+  "exercises": [
+    {"name": "语法/变量", "topic": "变量声明与赋值", "difficulty": "初级"},
+    {"name": "类型/整数加", "topic": "整数加法", "difficulty": "初级"},
+    {"name": "算法/求和", "topic": "循环求和", "difficulty": "初级"}
+  ]
+}
