@@ -916,10 +916,23 @@ func (l *Lexer) tokenizeAssembly() *Error {
 
 // wordStartsAt 判断当前位置是否开始一个词表词或内置名（带边界校验）。
 // 标识符累积到词表词前必须截断（§1.4.2：标识符不得包含词表词）。
+//
+// 除 `的` 外的词表词一律前缀优先（词表顺序已按最长优先排序，`不小于` 先于 `小于` 命中，
+// 不能改成整体词边界——会破坏「首项/甲乙项」等既有合写习惯）。`的` 是唯一必须做整体
+// 词边界的结构虚词：标识符内部可合法含「的」（§1.4.1 汉字与下划线组成），
+// `甲的排序` 应切成 `甲`+`的`+`排序`，而不是 `甲`+`的排序`（后者 `的` 被并进标识符，
+// 解析器在字段访问处报 E2023/E2024，即待做清单 §2.20 SC-03 中 5 个 E2024 失败的根因）。
 func (l *Lexer) wordStartsAt() bool {
 	rest := l.source[l.pos:]
 	for i := 0; i < len(词表词); i++ {
 		if strings.HasPrefix(rest, 词表词[i]) {
+			if 词表词[i] == "的" {
+				n := runeAfter(rest, "的")
+				if n == 0 || isIdentStart(n) || isDigit(n) {
+					return true
+				}
+				return false
+			}
 			return true
 		}
 	}
@@ -929,6 +942,16 @@ func (l *Lexer) wordStartsAt() bool {
 		}
 	}
 	return false
+}
+
+// runeAfter 取 s 前缀 p 之后的下一个 rune（无则 0）。
+func runeAfter(s, p string) rune {
+	after := s[len(p):]
+	if after == "" {
+		return 0
+	}
+	r, _ := utf8.DecodeRuneInString(after)
+	return r
 }
 
 // IsWordToken 判断 token 类型是否属于词表词（正例 全词.serica 用词表词作名字，§1.19 #29）。
