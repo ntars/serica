@@ -1,0 +1,9 @@
+{
+  "schema": "serica-channel/1",
+  "channels": {
+    "stable": {"latest": "1.0.0", "type": "lts"},
+    "beta": {"latest": "1.1.0-beta.1", "type": "beta"},
+    "rc": {"latest": "1.1.0-rc.1", "type": "rc"},
+    "alpha": {"latest": "2.0.0-alpha.1", "type": "alpha"}
+  }
+}

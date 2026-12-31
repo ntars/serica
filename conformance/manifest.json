@@ -1,0 +1,7 @@
+{
+  "schema": "serica-conformance/1",
+  "cases": [
+    {"name": "lex/汉字", "desc": "汉字文本字面量", "expect": "lex/汉字.expected", "clause": "§2.1 词法"},
+    {"name": "type/整数加", "desc": "整数加法", "expect": "type/整数加.expected", "clause": "§2.2 类型"}
+  ]
+}
