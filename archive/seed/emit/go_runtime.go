@@ -104,6 +104,8 @@ func rt_new_tlist() *LTList { return &LTList{d: []string{}} }
 
 func rt_tpush(l *LTList, v string) { l.d = append(l.d, v) }
 
+func rt_tlen(l *LTList) int64 { return int64(len(l.d)) }
+
 func rt_tget(l *LTList, i int64) string {
 	k := int(i) - 1
 	if k < 0 || k >= len(l.d) {
@@ -380,7 +382,7 @@ func rt_err_fatal() {
 		for i := rtFrameN - 1; i >= 0; i-- {
 			fmt.Fprintln(os.Stderr, "  在 "+rtFrames[i])
 		}
-		os.Exit(1)
+		os.Exit(70)
 	}
 }
 

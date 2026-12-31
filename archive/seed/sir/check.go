@@ -472,6 +472,11 @@ func 校验表达式(x *Node, 已定义 map[string]bool) []Error {
 	case "labeled":
 		// 记录/联合构造的字段名不是变量引用
 		跳过[1] = true
+	case "list-literal":
+		// 空列表 `列表〈T〉【】` 的元素类型 tag（Int64/Text/…）不是变量引用（R-SER 空列表 tag 误扫）
+		if len(x.List) == 2 && x.At(1).IsAtom() && !x.At(1).Str && 是列表元型(x.At(1).Atom) {
+			跳过[1] = true
+		}
 	case "address", "deref", "field":
 		// field 的第二个子是字段名
 		if x.Head() == "field" {
@@ -489,6 +494,16 @@ func 校验表达式(x *Node, 已定义 map[string]bool) []Error {
 }
 
 // 是名字 判断原子是否是标识符（非数字、非 true/false/unit）。
+// 是列表元型 判断原子是否是空列表的元素类型 tag（Int64/Text/Float64/Bool/Record）。
+// 空列表 `列表〈T〉【】` 的降级层带一个这样的 tag 原子，它不是变量引用，名字检查要跳过。
+func 是列表元型(s string) bool {
+	switch s {
+	case "Int64", "Text", "Float64", "Bool", "Record":
+		return true
+	}
+	return false
+}
+
 func 是名字(s string) bool {
 	if s == "" {
 		return false

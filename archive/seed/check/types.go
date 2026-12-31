@@ -225,6 +225,12 @@ func (e *环境) 检查(art *parse.Article) {
 			for _, p := range s.Params {
 				e.变量[p.Name] = e.归一(p.TypeRef)
 			}
+			// 局部〈T〉甲（函数头登记）：进作用域并遮蔽同名篇级名（R-SER 跨篇命名冲突）。
+			// 主篇 `设定：甲` 与标准库函数内部 `甲` 同名时，函数内的 `甲` 必须是函数局部，
+			// 否则被篇级 `甲` 遮蔽、`返回甲` 取到主篇值，函数结果被串扰成主篇类型。
+			for _, p := range s.Locals {
+				e.变量[p.Name] = e.归一(p.TypeRef)
+			}
 			e.当前函数, e.当前结果 = s.Name, s.ResultType
 			e.检查体(s.Body)
 			e.当前函数, e.当前结果 = "", ""

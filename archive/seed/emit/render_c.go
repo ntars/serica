@@ -204,7 +204,7 @@ void rt_err_fatal(void) {
         for (int i = rt_frame_n - 1; i >= 0; i--) {
             fprintf(stderr, "  在 %s\n", rt_frames[i]);
         }
-        exit(1);
+        exit(70);
     }
 }
 
@@ -413,6 +413,9 @@ void rt_insert(SList *l, long long i, long long v) {
 }
 
 long long rt_len(SList *l) { return l ? l->n : 0; }
+long long rt_tlen(STList *l) { return l ? l->n : 0; }
+long long rt_flen(SFList *l) { return l ? l->n : 0; }
+long long rt_blen(SBList *l) { return l ? l->n : 0; }
 
 long long rt_get(SList *l, long long i) {
     long k = (long)i - 1;
@@ -1016,7 +1019,7 @@ func (r *渲染) 发主程序C() {
 			}
 			r.缩++
 			r.行("rt_raise(rt_text_lit(\"例段断言失败：期望不符（§1.6.6）\"));")
-			r.行("rt_err_fatal();")
+			r.行("rt_assert(0);")
 			r.缩--
 			r.行("}")
 		}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"serica/archive/seed/migrate"
 	"bufio"
 	"fmt"
 	"os"
@@ -1260,7 +1261,7 @@ func cmdBuild(args []string) {
 			fmt.Println("找不到 go 工具链")
 			os.Exit(1)
 		}
-		命令 := exec.Command(go工具, "build", "-o", 输出, 源路径)
+		命令 := exec.Command(go工具, "build", "-trimpath", "-buildvcs=false", "-ldflags=-buildid=", "-o", 输出, 源路径)
 		命令.Env = append(os.Environ(), "GO111MODULE=off", "GOFLAGS=")
 		命令.Stderr = os.Stderr
 		if err := 命令.Run(); err != nil {
@@ -1411,7 +1412,8 @@ func cmdBuild(args []string) {
 		fmt.Println("找不到 clang；请先安装 LLVM 工具链")
 		os.Exit(1)
 	}
-	命令 := exec.Command(clang, "-O1", "-o", 输出, ll路径, rt路径)
+	命令 := exec.Command(clang, "-O1", "-ffile-prefix-map="+临时+"/=.", "-o", 输出, ll路径, rt路径)
+	命令.Env = append(os.Environ(), "SOURCE_DATE_EPOCH=0")
 	命令.Stderr = os.Stderr
 	if err := 命令.Run(); err != nil {
 		fmt.Printf("clang 失败：%v\n", err)
@@ -1542,7 +1544,8 @@ func cmdRun(args []string) {
 		fmt.Println("找不到 clang；请先安装 LLVM 工具链")
 		os.Exit(1)
 	}
-	编译 := exec.Command(clang, "-O1", "-o", 产物, ll路径, rt路径)
+	编译 := exec.Command(clang, "-O1", "-ffile-prefix-map="+临时+"/=.", "-o", 产物, ll路径, rt路径)
+	编译.Env = append(os.Environ(), "SOURCE_DATE_EPOCH=0")
 	编译.Stderr = os.Stderr
 	if err := 编译.Run(); err != nil {
 		fmt.Printf("clang 失败：%v\n", err)
@@ -1921,6 +1924,8 @@ func main() {
 		os.Exit(cmdSymbols(args))
 	case "acceptance":
 		os.Exit(cmdAcceptance(args))
+	case "migrate":
+	cmdMigrate(args)
 	case "repl":
 		cmdREPL(args)
 	case "mod":
@@ -2018,4 +2023,27 @@ func 目标源码(模块 *sir.Node, 目标 string) (string, error) {
 		return p.Asm(目标)
 	}
 	return "", fmt.Errorf("未知目标「%s」：llvm-ir / go / c / rust / x86_64 / arm64 / wasm", 目标)
+}
+
+// cmdMigrate 执行 `serica migrate [--演练] [目录]`。
+func cmdMigrate(args []string) {
+	dryRun := false
+	目录 := "."
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--演练" || args[i] == "--dry-run" {
+			dryRun = true
+		} else if !strings.HasPrefix(args[i], "--") {
+			目录 = args[i]
+		}
+	}
+	总改写, 文件数, err := migrate.MigrateDir(目录, migrate.DefaultRules, dryRun)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "迁移失败（已回滚）：%v\n", err)
+		os.Exit(1)
+	}
+	if dryRun {
+		fmt.Printf("演练完成：%d 个文件，%d 处改写（未写文件）\n", 文件数, 总改写)
+	} else {
+		fmt.Printf("迁移完成：%d 个文件，%d 处改写\n", 文件数, 总改写)
+	}
 }

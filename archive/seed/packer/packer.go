@@ -26,6 +26,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"regexp"
 	"strings"
 )
 
@@ -186,4 +187,14 @@ func Unpack(路径, 目录 string) (清单, []string, error) {
 		写出 = append(写出, f.Path)
 	}
 	return 清, 写出, nil
+}
+
+// 校验版本 检查语义化版本（主.次.补丁，可选 -预发布 或 +构建）。
+func 校验版本(版本 string) error {
+    正 := `^\d+\.\d+\.\d+(-[a-zA-Z0-9.]+)?(\+[a-zA-Z0-9.]+)?$`
+    匹配, _ := regexp.Compile(正)
+    if !匹配.MatchString(版本) {
+        return fmt.Errorf("版本号「%s」不合法（须 主.次.补丁，如 1.0.0）", 版本)
+    }
+    return nil
 }

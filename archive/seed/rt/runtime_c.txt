@@ -426,6 +426,9 @@ void serica_list_remove(SList *l, long idx) {
 }
 
 long serica_list_len(SList *l) { return l ? l->len : 0; }
+long serica_tlist_len(STList *l) { return l ? l->len : 0; }
+long serica_flist_len(SFList *l) { return l ? l->len : 0; }
+long serica_blist_len(SBList *l) { return l ? l->len : 0; }
 
 SRList *serica_rlist_new(long cap) {
     if (cap < 4) cap = 4;
@@ -532,7 +535,7 @@ void serica_err_fatal(void) {
             fputs(serica_frames[i], stderr);
             fputc('\n', stderr);
         }
-        exit(1);
+        exit(70);
     }
 }
 

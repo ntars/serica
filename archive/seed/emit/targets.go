@@ -1004,31 +1004,43 @@ func (c *三地址) 表达式(n *sir.Node) (string, error) {
 	case "list-literal":
 		名 := c.新名()
 		元型 := "Int64"
-		for _, 元 := range n.List[1:] {
-			if 元.Str {
-				元型 = "Text"
-				break
+		// 元素节点：默认是 n.List[1:]。空列表 `列表〈文本〉【】` 时降级层带一个
+		// 元素类型 tag（`"Text"`），此时 n.List[1] 是 tag 而非元素，要跳过它。
+		元素节点 := n.List[1:]
+		if len(n.List) == 2 && n.List[1].Atom != "" && !n.List[1].Str {
+			switch n.List[1].Atom {
+			case "Text", "Float64", "Bool", "Int64", "Record":
+				元型 = n.List[1].Atom
+				元素节点 = nil // tag 不是元素，不推入
 			}
-			if strings.Contains(元.Atom, ".") {
-				元型 = "Float64"
-				break
-			}
-			if 元.Atom == "true" || 元.Atom == "false" {
-				元型 = "Bool" // 布尔列表元素存为 int64 (0/1)，switch 匹配 case "Bool" 分派到 rt_new_blist
-				break
-			}
-			// 记录列表：降级层把记录构造发成 `(call <记录名> (labeled 字段 值)…)`
-			if 元.Head() == "call" && 元.At(1) != nil {
-				if _, ok := c.程.记录[元.At(1).Atom]; ok {
-					元型 = "Record"
+		}
+		if 元素节点 != nil {
+			for _, 元 := range 元素节点 {
+				if 元.Str {
+					元型 = "Text"
 					break
 				}
-			}
-			// 元素是记录变量时按变量类型判定
-			if 元.Atom != "" {
-				if _, ok := c.程.记录[c.变量[元.Atom]]; ok {
-					元型 = "Record"
+				if strings.Contains(元.Atom, ".") {
+					元型 = "Float64"
 					break
+				}
+				if 元.Atom == "true" || 元.Atom == "false" {
+					元型 = "Bool" // 布尔列表元素存为 int64 (0/1)，switch 匹配 case "Bool" 分派到 rt_new_blist
+					break
+				}
+				// 记录列表：降级层把记录构造发成 `(call <记录名> (labeled 字段 值)…)`
+				if 元.Head() == "call" && 元.At(1) != nil {
+					if _, ok := c.程.记录[元.At(1).Atom]; ok {
+						元型 = "Record"
+						break
+					}
+				}
+				// 元素是记录变量时按变量类型判定
+				if 元.Atom != "" {
+					if _, ok := c.程.记录[c.变量[元.Atom]]; ok {
+						元型 = "Record"
+						break
+					}
 				}
 			}
 		}
@@ -1044,12 +1056,14 @@ func (c *三地址) 表达式(n *sir.Node) (string, error) {
 			构造, 推入 = "rt_new_rlist", "rt_rpush" // 记录列表走专用槽
 		}
 		c.加(指令{K: "call", A: 名, B: 构造, T: "(list " + 元型 + ")"})
-		for _, 元 := range n.List[1:] {
-			v, err := c.表达式(元)
-			if err != nil {
-				return "", err
+		if 元素节点 != nil {
+			for _, 元 := range 元素节点 {
+				v, err := c.表达式(元)
+				if err != nil {
+					return "", err
+				}
+				c.加(指令{K: "call", B: 推入, P: []string{名, v}, T: "Unit"})
 			}
-			c.加(指令{K: "call", B: 推入, P: []string{名, v}, T: "Unit"})
 		}
 		return 名, nil
 	case "zero":
@@ -1348,6 +1362,16 @@ func (c *三地址) 集合(n *sir.Node) (string, error) {
 		if c.言类型(e) == "Text" {
 			// 文本取字符数，列表取元素个数：两者运行时函数不同
 			函数 = "rt_text_len"
+		} else if 槽 := 列表槽型(c.言类型(e)); 槽 != "" {
+			// 列表按元素槽型选长度函数（文本列表 rt_tlen，否则 rt_len 会 *LList/*LTList 不匹配）
+			switch 槽 {
+			case "Text":
+				函数 = "rt_tlen"
+			case "Record":
+				函数 = "rt_rlen"
+			default:
+				函数 = "rt_len"
+			}
 		} else if 列表槽型(c.言类型(e)) == "Record" {
 			// 记录列表的槽是记录指针，长度要读自己的结构体
 			函数 = "rt_rlen"
@@ -1540,7 +1564,27 @@ func (c *三地址) 调用(n *sir.Node, 要值 bool) (string, error) {
 		}
 		return "\"\"", nil
 	case "追加", "zhui_jia", "append":
-		c.加(指令{K: "call", B: "rt_push", P: 已发, T: "Unit"})
+		推 := "rt_push"
+		if len(已发) > 0 {
+			if 槽 := 列表槽型(c.言类型(实参[0])); 槽 != "" {
+				switch 槽 {
+				case "Text":
+					推 = "rt_tpush"
+				case "Float64":
+					推 = "rt_fpush"
+				case "Bool":
+					推 = "rt_bpush"
+				case "Record":
+					推 = "rt_rpush"
+				}
+			}
+		}
+		c.加(指令{K: "call", B: 推, P: 已发, T: c.言类型(实参[0])})
+		// `乙记为追加【甲、x】`：追加原地作用于甲并返回列表本身（甲），
+		// 不是整数 0——否则把 0 赋给列表变量、`返回乙` 拿不到列表（R-SER 追加返回列表）。
+		if len(已发) > 0 {
+			return 已发[0], nil
+		}
 		return "0", nil
 	case "删除", "shan_chu", "remove":
 		c.加(指令{K: "call", B: "rt_remove", P: 已发, T: "Unit"})

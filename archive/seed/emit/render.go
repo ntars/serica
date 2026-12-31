@@ -916,7 +916,7 @@ func (r *渲染) 全(s string) string {
 					r.全局集[g.名] = true
 				}
 			}
-			if r.全局集[词] && !r.当前形参[词] {
+			if r.全局集[词] && !r.当前形参[词] && !r.当前局部集[词] {
 				前缀 := "env."
 				if r.env名 != "" {
 					前缀 = r.env名 + "."
@@ -1654,6 +1654,12 @@ func 零字面(语言, t string) string {
 			return `""`
 		case "*LList":
 			return "rt_new_list()"
+		case "*LTList":
+			return "rt_new_tlist()"
+		case "*LFList":
+			return "rt_new_flist()"
+		case "*LBList":
+			return "rt_new_blist()"
 		case "*LRList":
 			return "rt_new_rlist()"
 		case "SOpt":
@@ -2184,7 +2190,8 @@ func rust实参(名 string, 参 []string) []string {
 		if len(出) > 0 {
 			出[0] = "&mut " + 出[0]
 		}
-	case "rt_len", "rt_get", "rt_fget", "rt_tget", "rt_bget", "rt_rget", "rt_text_len", "rt_slice":
+	case "rt_len", "rt_get", "rt_fget", "rt_tget", "rt_bget", "rt_rget", "rt_text_len", "rt_slice",
+		"rt_tlen", "rt_flen", "rt_blen", "rt_rlen":
 		if len(出) > 0 {
 			出[0] = "&" + 出[0]
 		}
@@ -2591,7 +2598,7 @@ func (r *渲染) 发主程序Go(列表全局 []string) {
 			// 实际值不由断言块再打一遍：程序的正常输出已经在前面打过，
 			// 四目标要保证失败时 stdout 完全一致（R-SER-209）
 			r.行(fmt.Sprintf("rt_raise(%q)", "例段断言失败：期望不符（§1.6.6）"))
-			r.行("rt_err_fatal()")
+			r.行("rt_assert(false)")
 			r.缩--
 			r.行("}")
 		}

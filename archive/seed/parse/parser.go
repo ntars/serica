@@ -489,7 +489,12 @@ func (p *Parser) parseRecord() Section {
 			ref := p.parseTypeRef()
 			e := &s.Entries[len(s.Entries)-1]
 			e.Fields = append(e.Fields, RecordField{Name: name, TypeRef: ref})
-			p.expect(lex.TOK_句号, "句号")
+			// L-05: 字段间支持「，」或句号分隔（§2.4 记录段字段「，」）
+			if p.at(lex.TOK_逗号) {
+				p.next()
+			} else {
+				p.expect(lex.TOK_句号, "句号")
+			}
 			continue
 		}
 		p.records[name] = true

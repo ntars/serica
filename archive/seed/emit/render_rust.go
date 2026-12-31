@@ -193,6 +193,9 @@ pub fn rt_insert(l: &mut LList, i: i64, v: i64) {
 }
 
 pub fn rt_len(l: &LList) -> i64 { l.d.borrow().len() as i64 }
+pub fn rt_tlen(l: &LTList) -> i64 { l.d.borrow().len() as i64 }
+pub fn rt_flen(l: &LFList) -> i64 { l.d.borrow().len() as i64 }
+pub fn rt_blen(l: &LBList) -> i64 { l.d.borrow().len() as i64 }
 
 pub fn rt_get(l: &LList, i: i64) -> i64 {
     let k = (i - 1) as usize;
@@ -394,13 +397,13 @@ pub fn rt_err_fatal() {
                 eprintln!("  在 {}", RT_FRAMES[i]);
             }
         }
-        exit(1);
+        exit(70);
     }
 }
 
 pub fn rt_panic(msg: &str) -> ! {
     eprintln!("运行时错误：{}", msg);
-    exit(1);
+    exit(70);
 }
 
 // 数学内置（§1.4.1）
@@ -869,7 +872,7 @@ func (r *渲染) 发主程序Rust() {
 			r.行(fmt.Sprintf("rule(%s);", strings.Join(实参, ", ")))
 		} else {
 			r.行(fmt.Sprintf("let r = rule(%s);", strings.Join(实参, ", ")))
-			r.行("if rt_err_peek() != 0 { rt_err_fatal(); std::process::exit(1); }")
+			r.行("if rt_err_peek() != 0 { rt_err_fatal(); std::process::exit(70); }")
 			switch {
 			case 按Bool:
 				r.行("rt_print_bool(r != 0);")
@@ -898,7 +901,7 @@ func (r *渲染) 发主程序Rust() {
 			r.行(fmt.Sprintf("if %s != %s {", 实际, 期望值[名]))
 			r.缩++
 			r.行("rt_raise(\"例段断言失败：期望不符（§1.6.6）\");")
-			r.行("rt_err_fatal();")
+			r.行("rt_assert(false);")
 			r.缩--
 			r.行("}")
 		}
@@ -926,6 +929,11 @@ func (r *渲染) 发例值Rust在(t, 名 string, n *sir.Node, 只赋值 bool) {
 	rt := rustType(t)
 	赋值 := func(值 string) string {
 		if 只赋值 {
+			// 函数局部变量（r.当前局部集）不挂 env：`甲` 既篇级全局又某函数局部时，
+			// 函数内的 `甲 = …` 要写局部，不是 `env.甲`（R-SER 跨篇命名冲突）。
+			if r.当前局部集[名] {
+				return fmt.Sprintf("%s = %s;", 名, 值)
+			}
 			return fmt.Sprintf("env.%s = %s;", 名, 值)
 		}
 		return fmt.Sprintf("let mut %s: %s = %s;", 名, rt, 值)

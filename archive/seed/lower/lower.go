@@ -580,11 +580,28 @@ func (d *降级) 函数(v *parse.FunctionSection) *sir.Node {
 			d.变量[p.Name] = p.TypeRef
 		}
 	}
+	// 局部〈T〉甲（函数头登记，D-0011）：把 `甲` 从「全局同名」遮蔽成「函数局部」。
+	// 主篇 `设定：甲` 让 甲 进 全局变 → 已定义[甲]=true → 函数内 `甲记为…` 降成 set（写全局）。
+	// 加了 `局部〈T〉甲` 后，函数入口先 let 甲（零值）建立局部，`已定义[甲]=true`（局部），
+	// 后续 `甲记为…` 变 set（写局部甲），`返回甲` 读局部，结果不再被主篇 甲 串扰（R-SER 跨篇命名冲突）。
+	var 局部声明 []*sir.Node
+	for _, p := range v.Locals {
+		if p.TypeRef == "" {
+			continue
+		}
+		d.变量[p.Name] = p.TypeRef
+		已定义[p.Name] = true
+		局部声明 = append(局部声明, sir.L(sir.A("let"), sir.A(d.名(p.Name)), d.类型名(p.TypeRef), d.零值节点(p.TypeRef)))
+	}
+	体 := d.语句组在(v.Body, 已定义)
+	if len(局部声明) > 0 {
+		体 = append(局部声明, 体...)
+	}
 	return sir.L(
 		sir.A("func"), sir.A(d.名(v.Name)),
 		d.参数(v.Params),
 		sir.L(sir.A("result"), d.类型名(v.ResultType)),
-		sir.L(append([]*sir.Node{sir.A("body")}, d.语句组在(v.Body, 已定义)...)...),
+		sir.L(append([]*sir.Node{sir.A("body")}, 体...)...),
 	)
 }
 
@@ -1337,6 +1354,15 @@ func (d *降级) 表达式(x parse.Expr) *sir.Node {
 		}
 		if 基 == "列表" || 基 == "数组" {
 			项 := []*sir.Node{sir.A("list-literal")}
+			// 空列表 `列表〈文本〉【】`：元素类型在 v.Name 的 `〈文本〉` 里（基名 会丢掉它）。
+			// 空列表 emit 侧只能靠默认 Int64，会把文本列表发成整数列表（R-SER 空列表类型错）。
+			// 这里从 v.Name 解析元素类型，带一个元型 tag 原子给 emit。
+			if len(v.Args) == 0 {
+				元 := 列表元素类型(v.Name)
+				if 元 != "" {
+					项 = append(项, sir.A(元))
+				}
+			}
 			for _, a := range v.Args {
 				项 = append(项, d.表达式(a))
 			}
@@ -1502,6 +1528,11 @@ func (d *降级) 零值节点(t string) *sir.Node {
 		return sir.A("false")
 	case strings.Contains(基, "文本") || strings.Contains(基, "Text"):
 		return sir.S("")
+	}
+	// 列表/数组/指针/记录零值是 nil（指针零值）：0 赋给 *LList/*LTList 指针会类型错。
+	// 各后端 `nil` 渲染成各自的空指针字面（Go nil / C NULL / Rust LTList::new / LLVM null）。
+	if 基 == "列表" || 基 == "数组" || 基 == "指针" || 基 == "弱引用" {
+		return sir.A("nil")
 	}
 	// 记录递归零值（§1.10.2）：逐字段给零值，字段顺序按声明序。
 	// 记录名与字段名都要发 mangled 名：后端按编码名查记录表与字段表。
@@ -1875,6 +1906,12 @@ func (d *降级) 调用结果(v *parse.CallExpr) string {
 		if len(v.Args) > 0 {
 			return "列表〈" + d.推断类型(解标签(v.Args[0])) + "〉"
 		}
+		// 空列表 `列表〈文本〉【】`：元素类型在 v.Name 的 `〈文本〉` 里，
+		// 空列表带回标注元素类型，否则固定 `列表〈整数〉` 会让 decl 推成整数列表，
+		// 与 `列表〈文本〉【】` 实际构造的文本列表冲突（R-SER 空列表类型推断）。
+		if i := strings.Index(v.Name, "〈"); i > 0 && strings.HasSuffix(v.Name, "〉") {
+			return "列表" + v.Name[i:]
+		}
 		return "列表〈整数〉"
 	case "数组":
 		return "数组〈整数〉"
@@ -1946,11 +1983,41 @@ func 推断字面类型(x parse.Expr, 变量 map[string]string) string {
 		}
 	case *parse.CallExpr:
 		基 := 基名(v.Name)
-		if (基 == "列表" || 基 == "数组") && len(v.Args) > 0 {
-			return 基 + "〈" + 推断字面类型(v.Args[0], 变量) + "〉"
+		if 基 == "列表" || 基 == "数组" {
+			if len(v.Args) > 0 {
+				return 基 + "〈" + 推断字面类型(v.Args[0], 变量) + "〉"
+			}
+			// 空列表 `列表〈文本〉【】`：元素类型在 v.Name 的 `〈文本〉` 里（基名 丢掉它）。
+			// 空列表要带回标注元素类型，否则推断成「整数」，decl 发成整数列表，
+			// 与 `列表〈文本〉【】` 实际构造的文本列表冲突（R-SER 空列表类型推断）。
+			if i := strings.Index(v.Name, "〈"); i > 0 && strings.HasSuffix(v.Name, "〉") {
+				return 基 + v.Name[i:]
+			}
 		}
 	}
 	return "整数"
+}
+
+// 列表元素类型 从 `列表〈T〉`/`数组〈T〉` 的 Name 解析元素类型，映射到 emit 元型。
+// 非列表/数组或无类型标注返回空串（emit 侧走默认推断）。
+func 列表元素类型(name string) string {
+	s := strings.TrimSpace(name)
+	if i := strings.Index(s, "〈"); i > 0 {
+		if strings.HasSuffix(s, "〉") {
+			元素 := strings.TrimSuffix(strings.TrimPrefix(s[i:], "〈"), "〉")
+			switch 元素 {
+			case "文本", "字符串":
+				return "Text"
+			case "小数":
+				return "Float64"
+			case "真假", "布尔":
+				return "Bool"
+			case "整数":
+				return "Int64"
+			}
+		}
+	}
+	return ""
 }
 
 func 基名(s string) string {

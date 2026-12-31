@@ -41,8 +41,9 @@ type 服务 struct {
 	读    *bufio.Reader
 	写    *bufio.Writer
 	序号  int
-	断点  map[int]bool // 行号 → true
+	断点  map[string]bool // 键: 行*1000+列 // 行号 → true
 	暂停  bool
+	异常中断 bool
 	进程  *exec.Cmd
 	输出  *os.File
 }
@@ -52,7 +53,7 @@ func Run(读 *bufio.Reader, 写 *bufio.Writer) error {
 	s := &服务{
 		读:   读,
 		写:   写,
-		断点: make(map[int]bool),
+		断点: make(map[string]bool),
 	}
 	for {
 		报文, err := s.读一条()
@@ -124,9 +125,9 @@ func (s *服务) 处理(请求 *报文) {
 		s.回(请求, "launch", map[string]any{})
 	case "setBreakpoints":
 		行号们 := s.取断点(请求)
-		s.断点 = make(map[int]bool)
+		s.断点 = make(map[string]bool)
 		for _, 行 := range 行号们 {
-			s.断点[行] = true
+			s.断点[fmt.Sprintf("%d*1000+0", 行)] = true // 行断点（列0）
 		}
 		s.回(请求, "setBreakpoints", map[string]any{
 			"breakpoints": []any{},
@@ -150,6 +151,9 @@ func (s *服务) 处理(请求 *报文) {
 			"reason": "step",
 			"allThreadsStopped": true,
 		})
+	case "setExceptionBreakpoints":
+		s.回(请求, "setExceptionBreakpoints", map[string]any{})
+		s.异常中断 = true
 	case "pause":
 		s.暂停 = true
 		s.回(请求, "pause", map[string]any{})

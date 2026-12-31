@@ -179,7 +179,7 @@ func 测目标(t *testing.T, 工具, 后缀 string, 生成 func(*sir.Node) (stri
 	}
 }
 
-// Test调用栈打印 验证 §1.12.1「未捕获的抛出 → 打印文本 + 调用栈，退出码 1」（R-SER-216）。
+// Test调用栈打印 验证 §1.12.1「未捕获的抛出 → 打印文本 + 调用栈，退出码 70」（R-SER-216，L-05 定案：真实异常未捕获=70）。
 // 调用栈走 stderr，`.expected` 那套只比 stdout，所以这里单独起一个测试。
 func Test调用栈打印(t *testing.T) {
 	goTool, err := exec.LookPath("go")
@@ -230,8 +230,8 @@ func Test调用栈打印(t *testing.T) {
 		t.Fatal("未捕获的抛出应当以非零码退出")
 	}
 	文错 := 跑.ProcessState.String()
-	if !strings.Contains(文错, "exit status 1") {
-		t.Fatalf("退出码应为 1，实际 %s", 文错)
+	if !strings.Contains(文错, "exit status 70") {
+		t.Fatalf("退出码应为 70，实际 %s", 文错)
 	}
 	栈 := 错.String()
 	if !strings.Contains(栈, "运行时错误：整数除零") {
