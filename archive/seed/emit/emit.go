@@ -4169,7 +4169,49 @@ func (m *模块) 有例段断言() bool {
 // 发主函数 按例段生成可执行入口：逐例调用规则并打印结果。
 func (m *模块) 发主函数() error {
 	if _, ok := m.函数["rule"]; !ok && !m.有协程 {
-		return fmt.Errorf("模块里没有规则函数 rule")
+		// 库式模块（SC-05）：有普通函数但没有「规则：」段也没有「输出：」段
+		// （compiler/ 各层的函数定义篇，例段/消费者在别的篇）：
+		// 产物不可运行（main 无打印语句）→ 不生成 main，build 失败「没有规则函数」，
+		// 由 selfhost 分类为 跳过（库）；有「输出：」段的文件照常生成 main 打印输出。
+		if len(m.输出名) == 0 {
+			return fmt.Errorf("模块里没有规则函数 rule")
+		}
+		m.b.WriteString("define i32 @main(i32 %argc, i8** %argv) {\n")
+		m.b.WriteString("entry:\n")
+		m.b.WriteString("  call void @serica_init_args(i32 %argc, i8** %argv)\n")
+		for _, 名 := range m.输出名 {
+			g, ok2 := m.全局[名]
+			if !ok2 {
+				continue
+			}
+			槽 := m.槽类型(g.类型)
+			t := fmt.Sprintf("%%t%d", m.n)
+			m.n++
+			switch {
+			case 槽 == "i8*":
+				m.b.WriteString(fmt.Sprintf("  %s = load i8*, i8** @g_%s\n", t, 名))
+				m.b.WriteString(fmt.Sprintf("  call void @serica_text_print(i8* %s)\n", t))
+			case 槽 == "i1":
+				m.b.WriteString(fmt.Sprintf("  %s = load i1, i1* @g_%s\n", t, 名))
+				z := fmt.Sprintf("%%z%d", m.n)
+				m.n++
+				m.b.WriteString(fmt.Sprintf("  %s = zext i1 %s to i64\n", z, t))
+				格式 := m.新串("%d\n")
+				指针 := fmt.Sprintf("%%p%d", m.n)
+				m.n++
+				m.b.WriteString(fmt.Sprintf("  %s = getelementptr inbounds [3 x i8], [3 x i8]* %s, i64 0, i64 0)\n", 指针, 格式))
+				m.b.WriteString(fmt.Sprintf("  call i32 (i8*, ...) @printf(i8* %s, i64 %s)\n", 指针, z))
+			default:
+				m.b.WriteString(fmt.Sprintf("  %s = load %s, %s* @g_%s\n", t, 槽, 槽, 名))
+				格式 := m.新串("%lld\n")
+				指针 := fmt.Sprintf("%%p%d", m.n)
+				m.n++
+				m.b.WriteString(fmt.Sprintf("  %s = getelementptr inbounds [6 x i8], [6 x i8]* %s, i64 0, i64 0)\n", 指针, 格式))
+				m.b.WriteString(fmt.Sprintf("  call i32 (i8*, ...) @printf(i8* %s, %s %s)\n", 指针, 槽, t))
+			}
+		}
+		m.b.WriteString("  ret i32 0\n}\n")
+		return nil
 	}
 	规则, ok := m.函数["rule"]
 	if !ok {

@@ -161,6 +161,17 @@ func 编译到三地址(root *sir.Node) (*程序, error) {
 			p.规则 = f
 		}
 	}
+	// SC-05：库式模块（有函数但无「规则：」段）仍要能生成代码：
+	// nat 后端以「规则」为入口函数，这里借首个已收函数做入口占位；
+	// 发主函数 对无规则模块只发最小 main（SC-05），构建可链接。
+	if p.规则 == nil {
+		for _, f := range p.函数 {
+			if len(f.指令) > 0 {
+				p.规则 = f
+				break
+			}
+		}
+	}
 	if p.规则 == nil {
 		return nil, fmt.Errorf("模块里没有规则函数 rule")
 	}

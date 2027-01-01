@@ -62,16 +62,18 @@ if [ -z "$std_pass" ] || [ ! "$std_pass" -ge 0 ] 2>/dev/null; then
   std_pass=${std_pass:-0}; std_total=${std_total:-0}; std_failed=${std_failed:-0}
 fi
 
-# ── 5. selfhost --verify ──
+# ── 5. selfhost --verify（SC-05 口径：通过 / 跳过（数据） / 跳过（库） / 跳过（缺规则） / 失败）──
 sh_out=$(./serica selfhost --verify 2>&1 || true)
-sh_line=$(printf '%s\n' "$sh_out" | grep -E '^selfhost: [0-9]+ 通过' | tail -1)
-sh_pass=$(printf '%s' "$sh_line" | sed -E 's/^selfhost: ([0-9]+) 通过.*/\1/')
-sh_skip=$(printf '%s' "$sh_line" | sed -E 's/.*\/ ([0-9]+) 跳过.*/\1/')
+sh_line=$(printf '%s\n' "$sh_out" | grep -E '^selfhost: [0-9-]+ 通过' | tail -1)
+sh_pass=$(printf '%s' "$sh_line" | sed -E 's/^selfhost: (-?[0-9]+) 通过.*/\1/')
+sh_skip=$(printf '%s' "$sh_line" | sed -E 's/.*跳过（缺规则）([0-9]+).*/\1/')   # SC-05：缺规则（旧口径=无规则段）
+sh_skip_data=$(printf '%s' "$sh_line" | sed -E 's/.*跳过（数据）([0-9]+).*/\1/')
+sh_skip_lib=$(printf '%s' "$sh_line" | sed -E 's/.*跳过（库）([0-9]+).*/\1/')
 sh_fail=$(printf '%s' "$sh_line" | sed -E 's/.*\/ ([0-9]+) 失败.*/\1/')
 sh_total=$(printf '%s' "$sh_line" | sed -E 's/.*共 ([0-9]+) 个文件.*/\1/')
 if [ -z "$sh_pass" ] || [ ! "$sh_pass" -ge 0 ] 2>/dev/null; then
   err "无法从 ./serica selfhost --verify 抽取计数：$sh_line"
-  sh_pass=${sh_pass:-0}; sh_skip=${sh_skip:-0}; sh_fail=${sh_fail:-0}; sh_total=${sh_total:-0}
+  sh_pass=${sh_pass:-0}; sh_skip=${sh_skip:-0}; sh_skip_data=${sh_skip_data:-0}; sh_skip_lib=${sh_skip_lib:-0}; sh_fail=${sh_fail:-0}; sh_total=${sh_total:-0}
 fi
 
 # ── 6. 运行路径（默认 llvm-ir 经外部 clang；自研 arm64 链）──
@@ -111,7 +113,7 @@ if [ "$c34" = "PASS" ] && [ "$cons_failed" -eq 0 ] && [ "$std_failed" -eq 0 ]; t
 CATS=$(IFS=,; echo "${ext[*]}")
 export METRICS compiler_files compiler_lines placeholder_files \
   cons_pass cons_total cons_failed std_pass std_total std_failed \
-  sh_pass sh_skip sh_fail sh_total native_default native_arm64 ext_used CATS \
+  sh_pass sh_skip sh_skip_data sh_skip_lib sh_fail sh_total native_default native_arm64 ext_used CATS \
   c34 native_default_s native_selfdev_s criteria_reason final_s
 python3 - "$METRICS" <<'PY'
 import json, os, sys
@@ -133,6 +135,8 @@ expect = {
     'stdlib_failed': int(os.environ['std_failed']),
     'selfhost_pass': int(os.environ['sh_pass']),
     'selfhost_skip_no_rules': int(os.environ['sh_skip']),
+    'selfhost_skip_data': int(os.environ['sh_skip_data']),
+    'selfhost_skip_lib': int(os.environ['sh_skip_lib']),
     'selfhost_fail': int(os.environ['sh_fail']),
     'selfhost_total': int(os.environ['sh_total']),
     'native_run_default_ok': os.environ['native_default'] == 'true',

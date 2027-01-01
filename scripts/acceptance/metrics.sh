@@ -46,6 +46,14 @@ SPEC = [
     # 下面三项不是门禁条目，是「文档里常被手抄的数」——以前写在 manual-gaps.md 里
     # 靠人工维护，加一个子命令就旧一分（R-SER-374）。
     ('一致性条目',  '一致性',      'go run ./archive/seed test tests/一致性/',                  r'条目 (\d+)', 1),
+    # SC-05（2026-01）：selfhost 分类口径（SC-05 分类核对 step 段抽取）。
+    # selfhost_pass 计入 跳过（数据）（纯数据文件无规则段可接受），skip 为缺规则数（棘轮）。
+    ('selfhost_pass',        'SC-05 分类核对', 'bash scripts/acceptance/sc05.sh', r'selfhost: (-?\d+) 通过', 1),
+    ('selfhost_skip_data',   'SC-05 分类核对', 'bash scripts/acceptance/sc05.sh', r'selfhost: [0-9-]+ 通过 / 跳过（数据）(\d+)', 1),
+    ('selfhost_skip_lib',    'SC-05 分类核对', 'bash scripts/acceptance/sc05.sh', r'跳过（库）(\d+)', 1),
+    ('selfhost_skip_missing','SC-05 分类核对', 'bash scripts/acceptance/sc05.sh', r'跳过（库）[0-9]+ / 跳过（缺规则）(\d+) / [0-9]+ 失败', 1),
+    ('selfhost_fail',        'SC-05 分类核对', 'bash scripts/acceptance/sc05.sh', r'跳过（数据）[0-9]+ / 跳过（库）[0-9]+ / 跳过（缺规则）[0-9]+ / ([0-9]+) 失败', 1),
+    ('selfhost_total',       'SC-05 分类核对', 'bash scripts/acceptance/sc05.sh', r'共 (\d+) 个文件', 1),
     ('std模块',     None,          'ls std/*.serica | wc -l',                           r'(\d+)', 1),
     ('命令行命令',  None,          "./serica 2>&1 | grep -cE '^\\s{2,}[a-z][a-z-]*\\s'", r'(\d+)', 1),
 ]
