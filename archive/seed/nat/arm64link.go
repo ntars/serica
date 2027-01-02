@@ -12,7 +12,7 @@
 //     段末-0x2000 文件空洞（无段映射）
 //     0x2000-     __data 数据（cstring+注册表+地址槽）
 //     dataPadded  __LINKEDIT（nlist 0x100 + 字符串表 0x100，紧跟 __DATA 段末）
-//     linkedit+0x1000 签名区占位（0x1000 零区，codesign 重签时重写）
+//     文件尾      ad-hoc 签名区（SC-06a：符号表后 16 字节补齐 + CS_SuperBlob）
 //
 // 产物策略（自包含零 libc 依赖）：
 //   - __text：自研机器码 + 12 个 libc 跳板（adrp+ldr+br）+ crt0（bl _main；svc 93 exit）；
@@ -20,10 +20,13 @@
 //   - 运行时全走 svc 系统调用（write=64/exit=93），无 dylib 依赖；
 //   - LC_UUID：16 字节确定性 uuid（代码 sha256 前 16 字节派生，可复现）；
 //   - LC_MAIN：entryoff 指向 crt0（LC_MAIN entryoff 为 4KB 页对齐 VM 地址）；
-//   - LC_CODE_SIGNATURE：codeoff 指向文件尾签名区（链接期占位 0，codesign 重签时回写）。
+//   - LC_CODE_SIGNATURE：dataoff/datasize 指向文件尾自研 ad-hoc 签名 blob。
 //
-// 环境依赖：AD-HOC 签名 codesign（macOS arm64 执行含 svc 的可执行文件必须有有效签名，
-// 未签名产物 dyld/AMFI 直接 SIGKILL=137）。零外部工具链仍待 SC-06 解决。
+// 签名（SC-06a 自研写入，去除外部 codesign 依赖）：
+//   - macOS arm64 执行 Mach-O 必须有有效签名，否则 dyld/AMFI SIGKILL(137)；
+//   - 链接期直接生成 CS_SuperBlob：CodeDirectory（CS_ADHOC，SHA-256，16KB 页）+
+//     Requirements（空）+ 空签名槽，字段逐条对照 codesign 参考产物实测；
+//   - 开关 SERICA_SELF_CODESIGN=0 禁用自研签名（红探针：未签名产物运行被杀）。
 package nat
 
 import (
@@ -31,7 +34,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"os"
-	"os/exec"
 	"sort"
 	"strings"
 )
@@ -43,8 +45,6 @@ const (
 )
 
 // 页对齐 把 n 向上取整到 16KB 页（最小 0x4000）。
-// macOS arm64 VM 页为 16KB；段 fileoff/vmaddr/vmsize 必须 16KB 对齐，
-// 否则内核映射失败，产物被 SIGKILL(137)。
 func 页对齐(n int) int {
 	const 页 = 0x4000
 	if n < 页 {
@@ -168,12 +168,14 @@ func 链接arm64(源码 string, 输出 string, 文本文表 []string) error {
 	}
 
 	// ── 4. 构建文件 ──
-	// 文件布局（全部段边界 16KB 对齐）：
+	// 文件布局（全部段边界 16KB 对齐，文件尾接自研签名区）：
 	//   [文件头+命令区 0x20-0x1000][__text 0x1000..][__TEXT 补齐到 textSegSize]
 	//   [__data textSegSize..][补齐 dataPadded][__LINKEDIT linkeditOff..符号表+串表]
-	//   codesign --force --sign - 会在文件尾追加签名并更新 __LINKEDIT。
+	//   [符号表后 16 字节补齐到 16 字节边界][CS_SuperBlob（签名区预留 368 字节）]
+	// 符号表 + 16 字节补齐 = codeLimit（CodeDirectory.codeLimit 与 LC_CODE_SIGNATURE.dataoff）。
 	符号表, 符号数, 串表相对, 串表长 := 写符号表(t, textVm)
-	f := make([]byte, 0, linkeditOff+len(符号表))
+	sigPad := (16 - len(符号表)%16) % 16
+	f := make([]byte, 0, linkeditOff+len(符号表)+签名区预留)
 	f = append(f, make([]byte, 代码起点)...)
 	f = append(f, t.Code...)
 	f = append(f, make([]byte, textSegSize-代码起点-textLen)...)
@@ -183,7 +185,10 @@ func 链接arm64(源码 string, 输出 string, 文本文表 []string) error {
 		return fmt.Errorf("布局错误：LINKEDIT 前文件 %d 字节 ≠ %d", len(f), linkeditOff)
 	}
 	f = append(f, 符号表...)
-	linkeditContentSize := len(符号表)
+	f = append(f, make([]byte, sigPad)...)
+	codeLimit := len(f)
+	// __LINKEDIT filesize 须覆盖符号表 + 16 补齐 + 签名区（codesign 严格校验口径）。
+	linkeditContentSize := codeLimit - linkeditOff + 签名区预留
 	符号表起点 := linkeditOff
 	串表偏移 := uint32(符号表起点) + 串表相对
 
@@ -292,23 +297,95 @@ func 链接arm64(源码 string, 输出 string, 文本文表 []string) error {
 	binary.LittleEndian.PutUint32(f[0x10:], 0)          // Ncmd（写macho命令 末尾回填）
 	binary.LittleEndian.PutUint32(f[0x14:], 0)          // Cmdsz（写macho命令 末尾回填）
 	binary.LittleEndian.PutUint32(f[0x18:], 0x200085) // MH_NOUNDEFS|MH_DYLDLINK|MH_TWOLEVEL|MH_PIE
-	machoCmdSize := 写macho命令(f, 0x20, textVm, textSegSize, 代码起点, textLen, dataVm, dataPadded, dataOff, dataLen, linkeditVm, linkeditOff, 0x4000, linkeditContentSize, 符号数, 符号表起点, 串表偏移, 串表长, 代码起点)
+	machoCmdSize := 写macho命令(f, 0x20, textVm, textSegSize, 代码起点, textLen, dataVm, dataPadded, dataOff, dataLen, linkeditVm, linkeditOff, 0x4000, linkeditContentSize, 符号数, 符号表起点, 串表偏移, 串表长, 代码起点, codeLimit, 签名区预留)
 	_ = machoCmdSize
 
-	// ── 7. 落盘 + ad-hoc 签名 ──
-	if werr := os.WriteFile(输出, f, 0o755); werr != nil {
-		return werr
+	// ── 7. 落盘 + 自研 ad-hoc 签名（SC-06a，无外部 codesign 依赖）──
+	// 文件内容 = [最终未签名文件 codeLimit 字节] + [自研 CS_SuperBlob（签名区预留字节）]。
+	// 开关 SERICA_SELF_CODESIGN=0 禁用（红探针：未签名产物运行被 SIGKILL）。
+	if os.Getenv("SERICA_SELF_CODESIGN") == "0" {
+		if werr := os.WriteFile(输出, f[:codeLimit-sigPad], 0o755); werr != nil {
+			return werr
+		}
+		return nil
 	}
-	// 环境依赖：AD-HOC 签名 codesign（§2.20 SC-01 owner 决策 item 102）。
-	// macOS arm64 执行 Mach-O 必须有有效签名；ad-hoc 签名零证书依赖。
-	cmd := exec.Command("codesign", "--force", "--sign", "-", 输出)
-	if serr := cmd.Run(); serr != nil {
-		return fmt.Errorf("ad-hoc 签名失败（环境依赖：codesign）：%w", serr)
+	supers := 自研签名区(f)
+	if len(supers) != 签名区预留 {
+		return fmt.Errorf("签名区大小 %d ≠ 预留 %d", len(supers), 签名区预留)
 	}
-	return nil
+	return os.WriteFile(输出, append(f, supers...), 0o755)
 }
 
-// mainOff64 兼容保留：LC_MAIN entryoff 为入口文件偏移（__TEXT fileoff=0 时即代码文件偏移）。
+// 签名区预留：SuperBlob(36) + CodeDirectory(197+32*3=293) + Requirements(12) + 空签名槽(8) = 349，
+// 16 字节补齐到 368（对照 codesign 参考产物 datasize=0x170）。
+const 签名区预留 = 368
+
+// 自研签名区 基于最终未签名文件字节 d 生成文件尾 ad-hoc 签名 blob（SC-06a，全部大端）。
+// 结构对照 codesign 参考产物实测：CS_SuperBlob(36) + CodeDirectory(197+32*nCodeSlots)
+// + Requirements(12) + 空签名槽(8)，尾部 16 字节补齐；flags=CS_ADHOC，SHA-256，16KB 页。
+// 特殊槽 -2 = SHA256(Requirements)，-1 = 0；代码槽 = 每 16KB 页 SHA-256（末页到 codeLimit）。
+func 自研签名区(d []byte) []byte {
+	codeLimit := len(d)
+	nCodeSlots := (codeLimit + 0x3FFF) / 0x4000
+	const hashOffset = 197
+	const identOffset = 0x58
+	cdLen := hashOffset + nCodeSlots*32
+	// Requirements（12 字节）：magic 0xfade0c01, length 0x0c, count 0（空）。
+	var req [12]byte
+	binary.BigEndian.PutUint32(req[0:], 0xfade0c01)
+	binary.BigEndian.PutUint32(req[4:], 12)
+	cdOff := 36
+	reqOff := cdOff + cdLen
+	sigOff := reqOff + len(req)
+	total := sigOff + 8
+	// CodeDirectory（大端，字段序与 codesign 实测一致）
+	cd := make([]byte, cdLen)
+	binary.BigEndian.PutUint32(cd[0x00:], 0xfade0c02)        // magic
+	binary.BigEndian.PutUint32(cd[0x04:], uint32(cdLen))     // length
+	binary.BigEndian.PutUint32(cd[0x08:], 0x00020400)        // version
+	binary.BigEndian.PutUint32(cd[0x0c:], 0x00000002)        // flags = CS_ADHOC
+	binary.BigEndian.PutUint32(cd[0x10:], hashOffset)        // hashOffset（代码槽起点）
+	binary.BigEndian.PutUint32(cd[0x14:], identOffset)       // identOffset
+	binary.BigEndian.PutUint32(cd[0x18:], 2)                 // nSpecialSlots
+	binary.BigEndian.PutUint32(cd[0x1c:], uint32(nCodeSlots)) // nCodeSlots
+	binary.BigEndian.PutUint32(cd[0x20:], uint32(codeLimit)) // codeLimit
+	cd[0x24] = 32                                            // hashSize（SHA-256）
+	cd[0x25] = 2                                             // hashType（SHA-256）
+	cd[0x27] = 14                                            // pageSize（16KB）
+	copy(cd[identOffset:hashOffset-64], "serica-adhoc")      // ident，special 槽之前
+	special := sha256.Sum256(req[:])
+	copy(cd[hashOffset-64:hashOffset-32], special[:])        // slot -2 = SHA256(Requirements)
+	// slot -1（hashOffset-32..hashOffset）全零：无内嵌签名
+	for i := 0; i < nCodeSlots; i++ {
+		lo := i * 0x4000
+		hi := lo + 0x4000
+		if hi > codeLimit {
+			hi = codeLimit
+		}
+		h := sha256.Sum256(d[lo:hi])
+		copy(cd[hashOffset+i*32:], h[:])
+	}
+	// CS_SuperBlob 头（12）+ 3 项索引（3*8 = 24）= 36 字节
+	var sb [36]byte
+	binary.BigEndian.PutUint32(sb[0x00:], 0xfade0cc0)
+	binary.BigEndian.PutUint32(sb[0x04:], uint32(total))
+	binary.BigEndian.PutUint32(sb[0x08:], 3)
+	binary.BigEndian.PutUint32(sb[0x0c:], 0x00000000)          // type 0 = CodeDirectory
+	binary.BigEndian.PutUint32(sb[0x10:], uint32(cdOff))
+	binary.BigEndian.PutUint32(sb[0x14:], 0x00000002)          // type 2 = Requirements
+	binary.BigEndian.PutUint32(sb[0x18:], uint32(reqOff))
+	binary.BigEndian.PutUint32(sb[0x1c:], 0x00010000)          // type 0x10000 = signature slot
+	binary.BigEndian.PutUint32(sb[0x20:], uint32(sigOff))
+	out := make([]byte, 0, 签名区预留)
+	out = append(out, sb[:]...)
+	out = append(out, cd...)
+	out = append(out, req[:]...)
+	out = append(out, 0xfa, 0xde, 0x0b, 0x01, 0, 0, 0, 8)     // 空签名槽 blob
+	for len(out) < 签名区预留 {
+		out = append(out, 0)
+	}
+	return out
+}
 func mainOff64(textVm int64) int {
 	_ = textVm
 	return 代码起点
@@ -350,9 +427,9 @@ func 写符号表(t *ArmText, textVm int64) (data []byte, nsyms int, stroff, str
 // 写macho命令 按序写全部 LOAD 命令（命令区 0x20 起）并回填文件头 ncmd/sizeofcmds。
 // 命令集（最小可运行 + 可签名）：
 // __PAGEZERO → __TEXT(__text) → __DATA(__data) → __LINKEDIT → LC_LOAD_DYLINKER →
-// LC_UUID → LC_BUILD_VERSION → LC_MAIN → LC_SYMTAB → LC_LOAD_DYLIB(libSystem)。
-// LC_CODE_SIGNATURE 由 codesign --force --sign - 自动追加。
-func 写macho命令(f []byte, 起点 int, textVm int64, textSegSize, textOff, textLen int, dataVm int64, dataPadded, dataOff, dataLen int, linkeditVm int64, linkeditOff, linkeditVmSize, linkeditContentSize, nsyms int, symoff int, stroff, strsize uint32, entryOff int) int {
+// LC_UUID → LC_BUILD_VERSION → LC_MAIN → LC_SYMTAB → LC_LOAD_DYLIB(libSystem) →
+// LC_CODE_SIGNATURE（SC-06a：dataoff/datasize 指向文件尾自研 ad-hoc 签名 blob）。
+func 写macho命令(f []byte, 起点 int, textVm int64, textSegSize, textOff, textLen int, dataVm int64, dataPadded, dataOff, dataLen int, linkeditVm int64, linkeditOff, linkeditVmSize, linkeditContentSize, nsyms int, symoff int, stroff, strsize uint32, entryOff, codeLimit, sigBlobSize int) int {
 	off := 起点
 	ncmds := 0
 	// 清零命令区（起点 到代码文件偏移）
@@ -456,6 +533,12 @@ func 写macho命令(f []byte, 起点 int, textVm int64, textSegSize, textOff, te
 	binary.LittleEndian.PutUint32(f[off+0x14:], 0x00010000)
 	copy(f[off+24:off+0x38], "/usr/lib/libSystem.B.dylib\x00")
 	off += 0x38
+	ncmds++
+	// LC_CODE_SIGNATURE (cmd 0x1d, cmdsize 16)：dataoff/datasize 指向文件尾签名 blob（SC-06a）。
+	写头(0x1d, 0x10)
+	binary.LittleEndian.PutUint32(f[off+8:], uint32(codeLimit))
+	binary.LittleEndian.PutUint32(f[off+0xc:], uint32(sigBlobSize))
+	off += 0x10
 	ncmds++
 	// 回填 Ncmd(0x10) + Cmdsz(0x14)
 	binary.LittleEndian.PutUint32(f[0x10:], uint32(ncmds))

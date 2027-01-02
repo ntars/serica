@@ -94,7 +94,7 @@ if command -v go >/dev/null 2>&1 && grep -q 'go工具' archive/seed/main.go 2>/d
 if grep -q 'clang' archive/seed/main.go 2>/dev/null; then ext+=("clang"); fi
 if grep -q 'rustc' archive/seed/main.go 2>/dev/null; then ext+=("rustc"); fi
 if grep -q 'exec.Command(cc' archive/seed/main.go archive/seed/nat/link.go 2>/dev/null; then ext+=("cc"); fi
-if grep -q 'codesign' archive/seed/nat/arm64link.go 2>/dev/null; then ext+=("codesign"); fi
+if grep -q 'exec.Command("codesign"' archive/seed/nat/arm64link.go 2>/dev/null; then ext+=("codesign"); fi
 if [ "${#ext[@]}" -gt 0 ]; then ext_used=true; else ext_used=false; fi
 
 # ── 7b. 判据 3/4 严格口径 + 默认/自研运行结论（SC-07）──
