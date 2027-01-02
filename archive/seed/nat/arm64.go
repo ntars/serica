@@ -759,10 +759,10 @@ func (f *函数) 发指令ARM64(b *strings.Builder, 条 *指令, i int, 槽位 m
 		存到(b, 条.ArgA, "x0", 槽位)
 	case "printi64":
 		取操作数(b, 条.ArgA, "x0", 槽位)
-		b.WriteString("  bl _rt_print_i64\n  bl _rt_print_textln\n")
+		b.WriteString("  bl _rt_print_i64\n")
 	case "printf64":
 		取操作数(b, 条.ArgA, "x0", 槽位)
-		b.WriteString("  bl _rt_print_f64\n  bl _rt_print_textln\n")
+		b.WriteString("  bl _rt_print_f64\n")
 	case "printtext":
 		取操作数(b, 条.ArgA, "x0", 槽位)
 		b.WriteString("  bl _rt_print_text\n  bl _rt_print_textln\n")

@@ -32,6 +32,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"sort"
 	"strings"
 )
 
@@ -41,20 +42,25 @@ const (
 	数据起点 = 0x2000 // __data 段 fileoff（cstring+注册表+地址槽）
 )
 
-// 页对齐 把 n 向上取整到 4KB 页（最小 0x1000）。
+// 页对齐 把 n 向上取整到 16KB 页（最小 0x4000）。
+// macOS arm64 VM 页为 16KB；段 fileoff/vmaddr/vmsize 必须 16KB 对齐，
+// 否则内核映射失败，产物被 SIGKILL(137)。
 func 页对齐(n int) int {
-	if n < 0x1000 {
-		return 0x1000
+	const 页 = 0x4000
+	if n < 页 {
+		return 页
 	}
-	return (n + 0xfff) &^ 0xfff
+	return (n + 页 - 1) &^ (页 - 1)
 }
 
 // ArmCrt0 是启动代码（机器码）：bl _main；mov x0,#0；svc 93（exit(0)，自包含零 libc 依赖）。
 func arm64Crt0() (*ArmText, error) {
+	// Darwin arm64 系统调用 ABI：x16=调用号，svc #0x80（exit=1）。
 	src := `_crt0:
   bl _main
   mov x0, #0
-  svc 93
+  mov x16, #1
+  svc #0x80
 `
 	return 汇编arm64(src)
 }
@@ -79,7 +85,15 @@ func 链接arm64(源码 string, 输出 string, 文本文表 []string) error {
 		t.Rels[i].Offset += crt0Len
 	}
 	t.Rels = append(t.Rels, crt0.Rels...)
-	t.Syms["_crt0"] = &ArmSym{Name: "_crt0", Value: 0}
+	for _, s := range crt0.Syms {
+		if s.Value < 0 {
+			continue // crt0 内分支目标占位（如 main）不覆盖正文符号
+		}
+		t.Syms[s.Name] = &ArmSym{Name: s.Name, Value: s.Value}
+	}
+	if _, ok := t.Syms["_crt0"]; !ok {
+		t.Syms["_crt0"] = &ArmSym{Name: "_crt0", Value: 0}
+	}
 
 	// ── 2. 外部 libc 符号跳板 ──
 	外部符号 := []string{"write", "read", "malloc", "free", "sqrt", "exit", "fopen", "fclose", "fwrite", "snprintf", "time", "getenv"}
@@ -105,36 +119,22 @@ func 链接arm64(源码 string, 输出 string, 文本文表 []string) error {
 			t.Rels = append(t.Rels, tt.Rels[i])
 		}
 	}
-	if trampLen > 0 {
-		for _, s := range t.Syms {
-			if strings.HasPrefix(s.Name, "_tramp_") || strings.HasPrefix(s.Name, "_symslot_") || s.Name == "_crt0" {
-				continue
-			}
-			s.Value += trampLen
-		}
-		for i := range t.Rels {
-			if t.Rels[i].Offset >= crt0Len {
-				t.Rels[i].Offset += trampLen
-			}
-		}
-	}
+	// 跳板追加在源代码末尾，不移动已有符号/重定位偏移（原误加 trampLen → 全部目标错位）。
+	_ = trampLen
 
 	// ── 3. 文本注册表 ──
 	注册表C := 生成文本注册表(文本文表)
 	字符串们 := 提取注册表字符串(注册表C)
 	_, _, 注册表数据 := 注册表布局(字符串们)
 	var cstring []byte
-	strAddr := map[string]int{}
 	off := 0
 	for _, s := range 字符串们 {
-		strAddr[s] = 数据起点 + off
 		b := []byte(s)
 		cstring = append(cstring, b...)
 		off += len(b)
 		cstring = append(cstring, 0)
 		off++
 	}
-	regOff := off
 	cstring = append(cstring, 注册表数据...)
 	off += len(注册表数据)
 	symSlotOff := off
@@ -143,17 +143,18 @@ func 链接arm64(源码 string, 输出 string, 文本文表 []string) error {
 	dataLen := off
 
 	textLen := len(t.Code)
-	textPadded := 页对齐(textLen)
+	// macOS arm64 16KB 页对齐布局：
+	//   __TEXT   fileoff 0x0,    filesize/vmsize = textSegSize (16KB 对齐)；
+	//            __text 节在 fileoff 0x1000，addr = textVm + 0x1000。
+	//   __DATA   fileoff = textSegSize (16KB 对齐), size dataPadded (16KB 对齐)。
+	//   __LINKEDIT fileoff = dataOff+dataPadded (16KB 对齐), vmsize 0x4000。
+	textSegSize := 页对齐(代码起点 + textLen)
+	dataOff := textSegSize
 	dataPadded := 页对齐(dataLen)
-	linkeditSize := 0x4000 // __LINKEDIT 区（codesign 固定回写 vmsize=0x4000，需预留足够空间）
-
-	// 地址布局（textVm 4GB 对齐；各段 vm 页对齐连续）。
+	linkeditOff := dataOff + dataPadded
 	textVm := int64(0x100000000)
-	dataOffReal := 代码起点 + textPadded
-	dataVm := textVm + int64(textPadded)
-	linkeditOff := dataOffReal + dataPadded
-	linkeditVm := dataVm + int64(dataPadded)
-	_ = linkeditOff
+	dataVm := textVm + int64(dataOff)
+	linkeditVm := textVm + int64(linkeditOff)
 	for i, s := range 外部符号 {
 		v := int(dataVm + int64(symSlotOff) + int64(i*8))
 		if sym, ok := t.Syms["_symslot_"+s]; ok {
@@ -165,36 +166,38 @@ func 链接arm64(源码 string, 输出 string, 文本文表 []string) error {
 			sym.Value = v
 		}
 	}
-	_ = strAddr
-	_ = regOff
 
 	// ── 4. 构建文件 ──
-	// 文件布局：[文件头+命令区 0x20-0x1000] [__text 0x1000..+textPadded] [空洞]
-	//           [__data 0x2000..+dataPadded] [__LINKEDIT linkeditOff..+linkeditSize] [签名区 0x1000]
-	f := make([]byte, 0, 0x1000+linkeditSize+0x1000)
+	// 文件布局（全部段边界 16KB 对齐）：
+	//   [文件头+命令区 0x20-0x1000][__text 0x1000..][__TEXT 补齐到 textSegSize]
+	//   [__data textSegSize..][补齐 dataPadded][__LINKEDIT linkeditOff..符号表+串表]
+	//   codesign --force --sign - 会在文件尾追加签名并更新 __LINKEDIT。
+	符号表, 符号数, 串表相对, 串表长 := 写符号表(t, textVm)
+	f := make([]byte, 0, linkeditOff+len(符号表))
 	f = append(f, make([]byte, 代码起点)...)
 	f = append(f, t.Code...)
-	f = append(f, make([]byte, textPadded-textLen)...)
-	if 数据起点 < 代码起点+textPadded {
-		return fmt.Errorf("布局错误：__data fileoff %x 侵入 __TEXT 段（textPadded %x）", 数据起点, textPadded)
-	}
-	f = append(f, make([]byte, 数据起点-(代码起点+textPadded))...)
+	f = append(f, make([]byte, textSegSize-代码起点-textLen)...)
 	f = append(f, cstring...)
 	f = append(f, make([]byte, dataPadded-len(cstring))...)
-	if len(f) != 数据起点+dataPadded {
-		return fmt.Errorf("布局错误：LINKEDIT 前文件 %d 字节 ≠ %d", len(f), 数据起点+dataPadded)
+	if len(f) != linkeditOff {
+		return fmt.Errorf("布局错误：LINKEDIT 前文件 %d 字节 ≠ %d", len(f), linkeditOff)
 	}
-	linkeditOff = len(f)
-	f = append(f, make([]byte, linkeditSize)...) // __LINKEDIT 区
-	符号表 := 写符号表(t, 外部符号)
-	copy(f[linkeditOff:linkeditOff+len(符号表)], 符号表)
+	f = append(f, 符号表...)
+	linkeditContentSize := len(符号表)
 	符号表起点 := linkeditOff
+	串表偏移 := uint32(符号表起点) + 串表相对
 
 	// ── 5. 重定位回填 ──
 	symAddr := map[string]int64{}
 	for _, s := range t.Syms {
-		symAddr[s.Name] = textVm + int64(s.Value)
-		symAddr["_"+s.Name] = textVm + int64(s.Value)
+		addr := textVm + int64(s.Value)
+		if strings.HasPrefix(s.Name, "_symslot_") || strings.HasPrefix(s.Name, "symslot_") {
+			addr = int64(s.Value)
+		}
+		symAddr[s.Name] = addr
+		if _, ok := symAddr["_"+s.Name]; !ok {
+			symAddr["_"+s.Name] = addr
+		}
 	}
 	for _, r := range t.Rels {
 		if r.Kind != "ap" {
@@ -253,17 +256,29 @@ func 链接arm64(源码 string, 输出 string, 文本文表 []string) error {
 			}
 		}
 		srcAddr := textVm + int64(r.Offset)
-		off64 := int64(dst) - srcAddr - 4
-		if off64 < -(1<<25) || off64 >= 1<<25 {
-			continue
-		}
-		imm := uint32((off64 >> 2) & 0x3FFFFFF)
+		// AArch64 分支偏移以当前指令地址为基准（target - PC）。
+		off64 := int64(dst) - srcAddr
 		fo := 代码起点 + r.Offset
 		if fo < 代码起点 || fo+4 > 代码起点+textLen {
 			continue
 		}
 		orig := binary.LittleEndian.Uint32(f[fo:fo+4])
-		binary.LittleEndian.PutUint32(f[fo:], orig&0xFC000000|imm)
+		op := orig & 0xFC000000
+		var newcode uint32
+		if op == 0x14000000 || op == 0x94000000 { // B / BL (imm26)
+			if off64 < -(1<<27) || off64 >= 1<<27 {
+				continue
+			}
+			imm := uint32((off64 >> 2) & 0x3FFFFFF)
+			newcode = op | imm
+		} else { // B.cond / CBZ / CBNZ (imm19 在 bit5..23)
+			if off64 < -(1<<20) || off64 >= 1<<20 {
+				continue
+			}
+			imm19 := uint32((off64 >> 2) & 0x7FFFF)
+			newcode = (orig & 0xFF00001F) | imm19<<5
+		}
+		binary.LittleEndian.PutUint32(f[fo:], newcode)
 	}
 
 	// ── 6. Mach-O 文件头 + LOAD 命令 ──
@@ -276,117 +291,73 @@ func 链接arm64(源码 string, 输出 string, 文本文表 []string) error {
 	binary.LittleEndian.PutUint32(f[0x0C:], 2)           // Type MH_EXECUTE
 	binary.LittleEndian.PutUint32(f[0x10:], 0)          // Ncmd（写macho命令 末尾回填）
 	binary.LittleEndian.PutUint32(f[0x14:], 0)          // Cmdsz（写macho命令 末尾回填）
-	binary.LittleEndian.PutUint32(f[0x18:], 0x801)  // Flags MH_NOUNDEFS | MH_PIE
-	写macho命令(f, 0x20, textVm, textPadded, 代码起点, textLen, dataVm, dataPadded, 数据起点, dataLen, linkeditVm, linkeditOff, linkeditSize, mainOff64(textVm), 符号表起点)
+	binary.LittleEndian.PutUint32(f[0x18:], 0x200085) // MH_NOUNDEFS|MH_DYLDLINK|MH_TWOLEVEL|MH_PIE
+	machoCmdSize := 写macho命令(f, 0x20, textVm, textSegSize, 代码起点, textLen, dataVm, dataPadded, dataOff, dataLen, linkeditVm, linkeditOff, 0x4000, linkeditContentSize, 符号数, 符号表起点, 串表偏移, 串表长, 代码起点)
+	_ = machoCmdSize
 
 	// ── 7. 落盘 + ad-hoc 签名 ──
 	if werr := os.WriteFile(输出, f, 0o755); werr != nil {
 		return werr
 	}
 	// 环境依赖：AD-HOC 签名 codesign（§2.20 SC-01 owner 决策 item 102）。
-	// macOS arm64 执行含 svc 的可执行文件必须有有效签名，未签名 dyld/AMFI SIGKILL=137。
-	// ad-hoc 签名（- 身份）零证书依赖，产物可本地执行。零外部工具链仍待 SC-06。
+	// macOS arm64 执行 Mach-O 必须有有效签名；ad-hoc 签名零证书依赖。
 	cmd := exec.Command("codesign", "--force", "--sign", "-", 输出)
 	if serr := cmd.Run(); serr != nil {
 		return fmt.Errorf("ad-hoc 签名失败（环境依赖：codesign）：%w", serr)
 	}
-	// codesign 重签会改写 __LINKEDIT vmsize/filesize，严格验证要求 vmsize==filesize
-	// 且文件末 = 最后段末。回填 __LINKEDIT filesize 与 vmsize 使二者一致且文件尾对齐。
-	if d, rerr := os.ReadFile(输出); rerr == nil {
-		off := 0x20
-		ncmd := binary.LittleEndian.Uint32(d[0x10:])
-		for i := uint32(0); i < ncmd; i++ {
-			if off+8 > len(d) {
-				break
-			}
-			c, s := binary.LittleEndian.Uint32(d[off:]), binary.LittleEndian.Uint32(d[off+4:])
-			if c == 0x19 { // LC_SEGMENT_64
-				name := string(d[off+8 : off+0x18])
-				if name[:10] == "__LINKEDIT" {
-					fo := binary.LittleEndian.Uint64(d[off+0x28:])
-					vs := binary.LittleEndian.Uint64(d[off+0x20:])
-					fs := binary.LittleEndian.Uint64(d[off+0x30:])
-					if int64(fo)+int64(fs) > int64(len(d)) {
-						fs = uint64(len(d)) - uint64(fo)
-						binary.LittleEndian.PutUint64(d[off+0x30:], fs)
-					}
-					if vs != fs {
-						binary.LittleEndian.PutUint64(d[off+0x20:], fs)
-					}
-				}
-			}
-			if s < 8 {
-				break
-			}
-			off += int(s)
-		}
-		os.WriteFile(输出, d, 0o755)
-		exec.Command("codesign", "--force", "--sign", "-", 输出).Run()
-	}
 	return nil
 }
 
-// mainOff64 算 LC_MAIN entryoff = crt0 的 VM 地址（LC_MAIN entryoff 要求 4KB 页对齐）。
+// mainOff64 兼容保留：LC_MAIN entryoff 为入口文件偏移（__TEXT fileoff=0 时即代码文件偏移）。
 func mainOff64(textVm int64) int {
-	return int(textVm)
+	_ = textVm
+	return 代码起点
 }
 
-// 写符号表 生成 nlist 表（16 项×16 字节=0x100）+ 字符串表（0x100 字节）。
-func 写符号表(t *ArmText, 外部符号 []string) []byte {
-	var b []byte
-	strtab := make([]byte, 0, 0x100)
-	写名 := func(s string) uint32 {
-		pos := len(strtab)
-		strtab = append(strtab, s...)
+// 写符号表 生成 nlist 表 + 字符串表（N_SECT|N_EXT，n_value 为 VM 地址）。
+func 写符号表(t *ArmText, textVm int64) (data []byte, nsyms int, stroff, strsize uint32) {
+	names := make([]string, 0, len(t.Syms))
+	for name, s := range t.Syms {
+		if strings.HasPrefix(name, "_symslot_") || strings.HasPrefix(name, "symslot_") {
+			continue
+		}
+		if s.Value < 0 {
+			continue
+		}
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	strtab := make([]byte, 1, 1024) // 首字节 NUL（strx=0 保留）
+	var nlist []byte
+	for _, name := range names {
+		s := t.Syms[name]
+		pos := uint32(len(strtab))
+		strtab = append(strtab, name...)
 		strtab = append(strtab, 0)
-		if len(strtab) >= 0x100 {
-			return 0
-		}
-		return uint32(pos)
-	}
-	偏移 := map[string]int{}
-	for _, s := range t.Syms {
-		偏移[s.Name] = s.Value
-	}
-	for _, name := range []string{"_crt0", "_main", "_rule", "_rt_print_i64"} {
-		pos := 写名(name)
-		v := uint64(0)
-		if o, ok := 偏移[name]; ok && o >= 0 {
-			v = uint64(o)
-		}
 		var nb [16]byte
 		binary.LittleEndian.PutUint32(nb[0:], pos)
-		nb[4] = 0x02
-		nb[5] = 1
-		binary.LittleEndian.PutUint64(nb[8:], v)
-		b = append(b, nb[:]...)
+		nb[4] = 0x0f // N_SECT | N_EXT
+		nb[5] = 1    // n_sect = 1 (__text)
+		binary.LittleEndian.PutUint64(nb[8:], uint64(textVm)+uint64(s.Value))
+		nlist = append(nlist, nb[:]...)
 	}
-	for i := 0; i < 12; i++ {
-		pos := 写名(外部符号[i%len(外部符号)])
-		var nb [16]byte
-		binary.LittleEndian.PutUint32(nb[0:], pos)
-		nb[4] = 0x03
-		b = append(b, nb[:]...)
-	}
-	for len(strtab) < 0x100 {
-		strtab = append(strtab, 0)
-	}
-	return append(b, strtab...)
+	nsyms = len(names)
+	stroff = uint32(len(nlist))
+	strsize = uint32(len(strtab))
+	return append(nlist, strtab...), nsyms, stroff, strsize
 }
 
 // 写macho命令 按序写全部 LOAD 命令（命令区 0x20 起）并回填文件头 ncmd/sizeofcmds。
-// 命令集（自包含零 dylib 依赖最小合法集）：
-// __PAGEZERO(0x48) → __TEXT(__text+__cstring，0x148) → __DATA(__data，0x98) →
-// __LINKEDIT(0x48) → UUID(0x18) → MAIN(0x18) → SYMTAB(0x18) → BUILD_VERSION(0x20) →
-// CODE_SIGNATURE(0x10) = 0x2D0 字节，命令区 0x20-0x2F0 ⊂ 0x20-0x1000，无重叠。
-func 写macho命令(f []byte, 起点 int, textVm int64, textPadded, textOff, textLen int, dataVm int64, dataPadded, dataOff, dataLen int, linkeditVm int64, linkeditOff int, linkeditSize int, entryOff int, 符号表起点 int) {
+// 命令集（最小可运行 + 可签名）：
+// __PAGEZERO → __TEXT(__text) → __DATA(__data) → __LINKEDIT → LC_LOAD_DYLINKER →
+// LC_UUID → LC_BUILD_VERSION → LC_MAIN → LC_SYMTAB → LC_LOAD_DYLIB(libSystem)。
+// LC_CODE_SIGNATURE 由 codesign --force --sign - 自动追加。
+func 写macho命令(f []byte, 起点 int, textVm int64, textSegSize, textOff, textLen int, dataVm int64, dataPadded, dataOff, dataLen int, linkeditVm int64, linkeditOff, linkeditVmSize, linkeditContentSize, nsyms int, symoff int, stroff, strsize uint32, entryOff int) int {
 	off := 起点
 	ncmds := 0
-	// 清零命令区（起点 到 代码起点，不触碰 0x18-0x1C 的 Flags 字段）
-	for i := 起点; i < 代码起点; i++ {
-		if i < len(f) {
-			f[i] = 0
-		}
+	// 清零命令区（起点 到代码文件偏移）
+	for i := 起点; i < textOff && i < len(f); i++ {
+		f[i] = 0
 	}
 	写头 := func(cmd uint32, size int) {
 		for i := 0; i < size; i++ {
@@ -431,46 +402,65 @@ func 写macho命令(f []byte, 起点 int, textVm int64, textPadded, textOff, tex
 		binary.LittleEndian.PutUint32(f[off+0x34:], uint32(align))
 		binary.LittleEndian.PutUint32(f[off+0x38:], 0)
 		binary.LittleEndian.PutUint32(f[off+0x3c:], 0)
-		binary.LittleEndian.PutUint32(f[off+0x40:], 0)
+		binary.LittleEndian.PutUint32(f[off+0x40:], flags)
 		binary.LittleEndian.PutUint32(f[off+0x44:], 0)
-		binary.LittleEndian.PutUint32(f[off+0x48:], flags)
+		binary.LittleEndian.PutUint32(f[off+0x48:], 0)
+		binary.LittleEndian.PutUint32(f[off+0x4c:], 0)
 		off += 0x50
 	}
 	写段("__PAGEZERO", 0, 0x100000000, 0, 0, 0, 0, 0)
-	写段("__TEXT", textVm, int64(textPadded), int64(textOff), int64(textPadded), 5, 5, 1)
-	写节("__text", "__TEXT", textVm, uint64(textLen), textOff, 4, 0x80000400)
-	写段("__DATA_CONST", dataVm, int64(dataPadded), int64(dataOff), int64(dataPadded), 5, 5, 1)
-	写节("__data", "__DATA_CONST", dataVm, uint64(dataLen), dataOff, 4, 0x80000800)
-	// 不写 __LINKEDIT 段命令——codesign 会改写其 vmsize 导致 vmsize≠filesize，
-	// 内核 mmap 失败 SIGKILL。符号表通过 LC_SYMTAB 独立引用（不需段映射）。
-	写头(0x1B, 0x18) // LC_UUID
+	写段("__TEXT", textVm, int64(textSegSize), 0, int64(textSegSize), 5, 5, 1)
+	写节("__text", "__TEXT", textVm+int64(textOff), uint64(textLen), textOff, 4, 0x80000400)
+	写段("__DATA", dataVm, int64(dataPadded), int64(dataOff), int64(dataPadded), 3, 3, 1)
+	写节("__data", "__DATA", dataVm, uint64(dataLen), dataOff, 4, 0)
+	写段("__LINKEDIT", linkeditVm, int64(linkeditVmSize), int64(linkeditOff), int64(linkeditContentSize), 1, 1, 0)
+	// LC_LOAD_DYLINKER: /usr/lib/dyld
+	写头(0x0e, 0x20)
+	binary.LittleEndian.PutUint32(f[off+8:], 12)
+	copy(f[off+12:off+0x20], "/usr/lib/dyld\x00")
+	off += 0x20
+	ncmds++
+	// LC_UUID
+	写头(0x1b, 0x18)
 	hash := sha256.Sum256(f[textOff : textOff+textLen])
 	copy(f[off+8:off+0x18], hash[:16])
 	off += 0x18
 	ncmds++
-	写头(0x80000028, 0x18) // LC_MAIN
-	binary.LittleEndian.PutUint64(f[off+8:], uint64(entryOff))
-	binary.LittleEndian.PutUint64(f[off+0x10:], 0)
-	off += 0x18
-	ncmds++
-	写头(0x2, 0x18) // LC_SYMTAB
-	binary.LittleEndian.PutUint32(f[off+8:], uint32(符号表起点))
-	binary.LittleEndian.PutUint32(f[off+0xc:], 16)
-	binary.LittleEndian.PutUint32(f[off+0x10:], uint32(符号表起点+0x100))
-	binary.LittleEndian.PutUint32(f[off+0x14:], 0x100)
-	off += 0x18
-	ncmds++
-	写头(0x32, 0x20) // LC_BUILD_VERSION
+	// LC_BUILD_VERSION (ntools=0 → cmdsize 24)
+	写头(0x32, 0x18)
 	binary.LittleEndian.PutUint32(f[off+8:], 1)
 	binary.LittleEndian.PutUint32(f[off+0xc:], 11<<16)
 	binary.LittleEndian.PutUint32(f[off+0x10:], 26<<16)
 	binary.LittleEndian.PutUint32(f[off+0x14:], 0)
-	off += 0x20
+	off += 0x18
 	ncmds++
-	// 不写 LC_CODE_SIGNATURE——codesign --force 会自动追加签名并回写该命令。
-	// 回填 Ncmd(0x10) + Cmdsz(0x14)（Go debug/macho FileHeader 布局）
+	// LC_MAIN
+	写头(0x80000028, 0x18)
+	binary.LittleEndian.PutUint64(f[off+8:], uint64(entryOff))
+	binary.LittleEndian.PutUint64(f[off+0x10:], 0)
+	off += 0x18
+	ncmds++
+	// LC_SYMTAB
+	写头(0x2, 0x18)
+	binary.LittleEndian.PutUint32(f[off+8:], uint32(symoff))
+	binary.LittleEndian.PutUint32(f[off+0xc:], uint32(nsyms))
+	binary.LittleEndian.PutUint32(f[off+0x10:], stroff)
+	binary.LittleEndian.PutUint32(f[off+0x14:], strsize)
+	off += 0x18
+	ncmds++
+	// LC_LOAD_DYLIB: /usr/lib/libSystem.B.dylib（dyld 要求至少链接 libSystem）
+	写头(0x0c, 0x38)
+	binary.LittleEndian.PutUint32(f[off+8:], 24)
+	binary.LittleEndian.PutUint32(f[off+0xc:], 2)
+	binary.LittleEndian.PutUint32(f[off+0x10:], 0x054F2803)
+	binary.LittleEndian.PutUint32(f[off+0x14:], 0x00010000)
+	copy(f[off+24:off+0x38], "/usr/lib/libSystem.B.dylib\x00")
+	off += 0x38
+	ncmds++
+	// 回填 Ncmd(0x10) + Cmdsz(0x14)
 	binary.LittleEndian.PutUint32(f[0x10:], uint32(ncmds))
 	binary.LittleEndian.PutUint32(f[0x14:], uint32(off-起点))
+	return off - 起点
 }
 
 // LinkArm64 导出别名。

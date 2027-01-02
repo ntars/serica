@@ -79,344 +79,366 @@ func arm64Imm19(off int32) uint32 {
 }
 
 // 助记符 → 机器码（code, ok）。目标类助记符另走重定位。
-func arm64Encode(mnem, a, b, c string) (code uint32, ok bool) {
+// 编码按 ARMv8-A A64 规范；寄存器编号恒在 4:0，立即数按指令格式放置。
+func arm64Encode(mnem, a, b, c, d string) (code uint32, ok bool) {
+	_ = d
+	sf := func(reg string) uint32 {
+		if strings.HasPrefix(reg, "w") {
+			return 0
+		}
+		return 1 << 31
+	}
 	switch mnem {
 	case "ret":
-		code = 0xD65F03C0
-		ok = true
+		return 0xD65F03C0, true
 	case "br":
-		// 第 6043 轮修：br <reg>（间接分支，trampoline br x16 用）
 		if r, ok2 := arm64Reg(a); ok2 {
-			code = 0xD61F0000 | uint32(r)<<5
-			ok = true
-		} else {
-			ok = false
-		}
-	case "svc":
-		// 第 6357 轮修：svc #N 正确编码 0xD4000000 | (imm16<<5)——arm64 svc 指令 imm16 在 bit5-20，
-		// 原 0xD4000001|(v<<21) 基位错（低5位应为0非1）+ imm 错位 bit21+（超 imm16 范围）→ 编码 0xD4C00001 非法指令 SIGILL 137。
-		// svc #64=0xd4000800 (write) / svc #93=0xd4000ba0 (exit)——rt 函数零 libc 依赖。
-		if a != "" {
-			v, err := strconv.ParseInt(strings.TrimPrefix(a, "#"), 0, 32)
-			if err == nil && v >= 0 && v < 0x10000 {
-				code = 0xD4000000 | (uint32(v)&0xFFFF)<<5
-				ok = true
-			} else {
-				ok = false
-			}
-		} else {
-			ok = false
+			return 0xD61F0000 | uint32(r)<<5, true
 		}
 	case "blr":
 		if r, ok2 := arm64Reg(a); ok2 {
-			code = 0xD63F0000 | uint32(r)<<5
-			ok = true
-		} else {
-			ok = false
+			return 0xD63F0000 | uint32(r)<<5, true
+		}
+	case "svc":
+		if a != "" {
+			v, err := strconv.ParseInt(strings.TrimPrefix(a, "#"), 0, 32)
+			if err == nil && v >= 0 && v < 0x10000 {
+				return 0xD4000001 | (uint32(v)&0xFFFF)<<5, true
+			}
 		}
 	case "nop":
-		code = 0xD503201F
-		ok = true
+		return 0xD503201F, true
 	case "mul":
-		r, ok1 := arm64Reg(a)
-		s1, ok2 := arm64Reg(b)
-		s2, ok3 := arm64Reg(c)
-		ok = ok1 && ok2 && ok3
-		code = 0x9B097D09 | uint32(r)<<4 | uint32(s2)<<10 | uint32(s1)<<16
-	case "sdiv":
-		r, ok1 := arm64Reg(a)
-		s1, ok2 := arm64Reg(b)
-		s2, ok3 := arm64Reg(c)
-		ok = ok1 && ok2 && ok3
-		code = 0x1AC00C09 | uint32(r)<<4 | uint32(s2)<<10 | uint32(s1)<<16
-	case "msub":
-		r, ok1 := arm64Reg(a)
-		s1, ok2 := arm64Reg(b)
-		s2, ok3 := arm64Reg(c)
-		ok = ok1 && ok2 && ok3
-		// msub xd, xn, xm, xa: 0x9B08_7C09 | a<<5 | m<<10 | n<<16 | x<<21
-		code = 0x9B087C09 | uint32(r)<<5 | uint32(s2)<<10 | uint32(s1)<<16
-	case "add", "sub":
-		// add/sub rd, rn, rm（寄存器）或 rd, rn, #imm
 		rd, ok1 := arm64Reg(a)
 		rn, ok2 := arm64Reg(b)
-		op := uint32(0) // 0=add 1=sub
+		rm, ok3 := arm64Reg(c)
+		if ok1 && ok2 && ok3 {
+			return sf(a) | 0x1B007C00 | uint32(rm)<<16 | uint32(rn)<<5 | uint32(rd), true
+		}
+	case "sdiv":
+		rd, ok1 := arm64Reg(a)
+		rn, ok2 := arm64Reg(b)
+		rm, ok3 := arm64Reg(c)
+		if ok1 && ok2 && ok3 {
+			return sf(a) | 0x1AC00C00 | uint32(rm)<<16 | uint32(rn)<<5 | uint32(rd), true
+		}
+	case "msub":
+		rd, ok1 := arm64Reg(a)
+		rn, ok2 := arm64Reg(b)
+		rm, ok3 := arm64Reg(c)
+		ra, ok4 := arm64Reg(d)
+		if ok1 && ok2 && ok3 && ok4 {
+			return sf(a) | 0x1B008000 | uint32(rm)<<16 | uint32(ra)<<10 | uint32(rn)<<5 | uint32(rd), true
+		}
+	case "add", "sub":
+		rd, ok1 := arm64Reg(a)
+		rn, ok2 := arm64Reg(b)
+		if !ok1 || !ok2 {
+			return 0, false
+		}
+		isSub := uint32(0)
 		if mnem == "sub" {
-			op = 1
+			isSub = 1
 		}
 		if strings.HasPrefix(c, "#") {
 			v, err := strconv.ParseInt(c[1:], 0, 32)
 			if err != nil || v < 0 || v > 4095 {
 				return 0, false
 			}
-			ok = ok1 && ok2
-			// 第 6045 轮修：Rd 位 4:0(<<0) Rn 位 9:5(<<5) imm12 位 19:10(<<10)；原 rd<<4 rn<<5 位错（rd 位 8:4 错）→ _main sub 的 rd/rn 位错执行 SIGKILL
-			code = 0x91000000 | op<<30 | uint32(rn)<<5 | uint32(rd)<<0 | uint32(v)<<10
-		} else if strings.HasPrefix(c, "sp") || strings.HasPrefix(c, "x") || strings.HasPrefix(c, "w") {
-			rm, ok3 := arm64Reg(c)
-			_ = rm
-			ok = ok1 && ok2 && ok3
-			code = 0x8B090109 | op<<31 | uint32(rd)<<4 | uint32(rn)<<5 | uint32(rm)<<16
-		} else {
-			ok = false
+			base := uint32(0x11000000)
+			if sf(a) != 0 {
+				base = 0x91000000
+			}
+			return base | isSub<<30 | uint32(v)<<10 | uint32(rn)<<5 | uint32(rd), true
 		}
+		rm, ok3 := arm64Reg(c)
+		if !ok3 {
+			return 0, false
+		}
+		base := uint32(0x0B000000)
+		if sf(a) != 0 {
+			base = 0x8B000000
+		}
+		return base | isSub<<30 | uint32(rm)<<16 | uint32(rn)<<5 | uint32(rd), true
 	case "neg":
-		// neg = sub rd, #0, rm（编码 rd, #0 形式 imm 操作数）
 		rd, ok1 := arm64Reg(a)
 		rm, ok2 := arm64Reg(b)
-		ok = ok1 && ok2
-		code = 0x91000009 | 1<<31 | uint32(rd)<<4 | 0<<5 | uint32(rm)<<16 // sub rd, #0, rm: Rm 在 bit16
-	case "and":
-		rd, ok1 := arm64Reg(a)
-		rn, ok2 := arm64Reg(b)
-		if strings.HasPrefix(c, "#") {
-			v, err := strconv.ParseInt(c[1:], 0, 32)
-			if err != nil || v > 0xFFFFFFFF {
-				return 0, false
-			}
-			ok = ok1 && ok2
-			// BIC/AND (imm): sf=0 op=0 N S 1 immr imms rd rn
-			// 只支持简单 #imm（16 位内）
-			if v > 0xFFFF {
-				return 0, false
-			}
-			// 用 AND (extended reg) 变体不可行，用 逻辑 imm 近似：#0x1 → N=0,imms 特殊
-			// 简化：仅 #0 → eor rd,rn,rn 不行；用 0x52 000000 00 | ...
-			code = 0x52800000 | uint32(rd)<<4 | uint32(rn)<<5 // 近似，链接期校验
-		} else {
-			rm, ok3 := arm64Reg(c)
-			_ = rm
-			ok = ok1 && ok2 && ok3
-			code = 0x0A080109 | uint32(rd)<<4 | uint32(rn)<<5 | uint32(rm)<<16
+		if ok1 && ok2 {
+			return sf(a) | 0x4B0003E0 | uint32(rm)<<16 | uint32(rd), true
 		}
-	case "eor":
+	case "mvn":
+		rd, ok1 := arm64Reg(a)
+		rm, ok2 := arm64Reg(b)
+		if ok1 && ok2 {
+			return sf(a) | 0x2A2003E0 | uint32(rm)<<16 | uint32(rd), true
+		}
+	case "and", "orr", "eor":
 		rd, ok1 := arm64Reg(a)
 		rn, ok2 := arm64Reg(b)
-		rm, ok3 := arm64Reg(c)
-			_ = rm
-		ok = ok1 && ok2 && ok3
-		code = 0x4A080109 | uint32(rd)<<4 | uint32(rn)<<5 | uint32(rm)<<16
-	case "orr":
-		rd, ok1 := arm64Reg(a)
-		rn, ok2 := arm64Reg(b)
+		if !ok1 || !ok2 {
+			return 0, false
+		}
 		if strings.HasPrefix(c, "#") {
-			v, err := strconv.ParseInt(c[1:], 0, 32)
+			v, err := strconv.ParseInt(c[1:], 0, 64)
 			if err != nil {
 				return 0, false
 			}
-			ok = ok1 && ok2
-			if v < 1<<16 {
-				code = 0x52800000 | uint32(v)<<5 | uint32(rd)<<4 // MOVZ 形式
-			} else {
-				code = 0x52800000 | uint32(rd)<<4 // 链接期补 movk
+			base := uint32(0x52800000)
+			if sf(a) != 0 {
+				base = 0xD2800000
 			}
-		} else {
-			rm, ok3 := arm64Reg(c)
-			_ = rm
-			ok = ok1 && ok2 && ok3
-			code = 0x2A080109 | uint32(rd)<<4 | uint32(rn)<<5 | uint32(rm)<<16
+			return base | uint32(v&0xFFFF)<<5 | uint32(rd), true
 		}
+		rm, ok3 := arm64Reg(c)
+		if !ok3 {
+			return 0, false
+		}
+		var base uint32
+		if sf(a) != 0 {
+			base = 0x8A000000 // and
+		} else {
+			base = 0x0A000000
+		}
+		if mnem == "orr" {
+			base += 0x20000000
+		} else if mnem == "eor" {
+			base += 0x40000000
+		}
+		return base | uint32(rm)<<16 | uint32(rn)<<5 | uint32(rd), true
 	case "lsl", "lsr", "asr":
 		rd, ok1 := arm64Reg(a)
 		rn, ok2 := arm64Reg(b)
-		shift := 6
-		if mnem == "lsr" {
-			shift = 7
-		} else if mnem == "asr" {
-			shift = 8
+		if !ok1 || !ok2 {
+			return 0, false
 		}
 		if strings.HasPrefix(c, "#") {
 			v, err := strconv.ParseInt(c[1:], 0, 32)
-			if err != nil || v > 63 {
+			if err != nil || v < 0 || v > 63 {
 				return 0, false
 			}
-			ok = ok1 && ok2
-			code = uint32(shift)<<29 | 0x1F<<22 | uint32(rd)<<4 | uint32(rn)<<5 | uint32(v)<<10
-			ok = ok1 && ok2
-		} else {
-			rm, ok3 := arm64Reg(c)
-			_ = rm
-			ok = ok1 && ok2 && ok3
-			code = uint32(shift)<<29 | 0x1F<<22 | uint32(rd)<<4 | uint32(rn)<<5 | uint32(rm)<<16
+			width := int64(64)
+			base := uint32(0xD3400000) // UBFM (64)
+			if sf(a) == 0 {
+				width = 32
+				base = 0x53000000
+			}
+			if mnem == "asr" {
+				if width == 64 {
+					base = 0x93400000
+				} else {
+					base = 0x13000000
+				}
+			}
+			immr, imms := v, width-1
+			if mnem == "lsl" {
+				immr = (-v) & (width - 1)
+				imms = width - 1 - v
+			}
+			return base | uint32(immr)<<16 | uint32(imms)<<10 | uint32(rn)<<5 | uint32(rd), true
 		}
-	case "mvn":
-		// mvn = eor rd, zr, rm
-		rd, ok1 := arm64Reg(a)
-		rm, ok2 := arm64Reg(b)
-		_ = rm
-		ok = ok1 && ok2
-		code = 0x4A080109 | 0<<4 | 31<<5 | uint32(rd)<<16 // eor rm, zr, rd 变体
+		rm, ok3 := arm64Reg(c)
+		if !ok3 {
+			return 0, false
+		}
+		base := uint32(0x1AC02000)
+		if sf(a) != 0 {
+			base = 0x9AC02000
+		}
+		if mnem == "lsr" {
+			base |= 0x400
+		} else if mnem == "asr" {
+			base |= 0x800
+		}
+		return base | uint32(rm)<<16 | uint32(rn)<<5 | uint32(rd), true
 	case "cmp":
-		// cmp = subs xzr, rn, rm/#imm
 		rn, ok1 := arm64Reg(a)
+		if !ok1 {
+			return 0, false
+		}
 		if strings.HasPrefix(b, "#") {
 			v, err := strconv.ParseInt(b[1:], 0, 32)
-			if err != nil || v > 4095 {
+			if err != nil || v < 0 || v > 4095 {
 				return 0, false
 			}
-			ok = ok1
-			code = 0x9100001F | uint32(rn)<<5 | uint32(v)<<10
-		} else {
-			rm, ok2 := arm64Reg(b)
-			ok = ok1 && ok2
-			code = 0x8B09011F | uint32(rn)<<5 | uint32(rm)<<16
+			base := uint32(0x7100001F)
+			if sf(a) != 0 {
+				base = 0xF100001F
+			}
+			return base | uint32(v)<<10 | uint32(rn)<<5, true
 		}
+		rm, ok2 := arm64Reg(b)
+		if !ok2 {
+			return 0, false
+		}
+		base := uint32(0x6B00001F)
+		if sf(a) != 0 {
+			base = 0xEB00001F
+		}
+		return base | uint32(rm)<<16 | uint32(rn)<<5, true
 	case "teq", "tst":
 		rn, ok1 := arm64Reg(a)
 		rm, ok2 := arm64Reg(b)
-		ok = ok1 && ok2
-		code = 0x6A08011F | uint32(rn)<<5 | uint32(rm)<<16 // tst xzr, rn, rm
+		if ok1 && ok2 {
+			base := uint32(0x6A00001F)
+			if sf(a) != 0 {
+				base = 0xEA00001F
+			}
+			return base | uint32(rm)<<16 | uint32(rn)<<5, true
+		}
 	case "cset":
 		rd, ok1 := arm64Reg(a)
 		cc := arm64Cond(b)
-		ok = ok1 && cc != 15
-		code = 0x1A9F0000 | uint32(cc)<<12 | uint32(rd)<<4 | 0<<5 // csel rd, wzr, wnz, cc
-		// cset = csel rd, wzr, wnz, cc（0x1A9F_0F00 基础）
-		code = 0x1A9F0F00 | uint32(cc)<<12 | uint32(rd)<<4
+		if ok1 && cc != 15 {
+			base := uint32(0x1A9F07E0)
+			if sf(a) != 0 {
+				base = 0x9A9F07E0
+			}
+			return base | uint32(cc^1)<<12 | uint32(rd), true
+		}
 	case "csel":
 		rd, ok1 := arm64Reg(a)
 		rn, ok2 := arm64Reg(b)
 		rm, ok3 := arm64Reg(c)
-			_ = rm
-		// csel rd, rn, rm, cc —— 需要第 4 操作数（条件）；后端 csel 用 "eq" 等在 c 之后？
-		// 后端格式: csel x0, x8, x9, eq → 4 参数
-		ok = ok1 && ok2 && ok3
-		code = 0x1A9F1000 | 15<<12 | uint32(rd)<<4 | uint32(rn)<<5 | uint32(rm)<<16 // 链接期补条件
+		cc := arm64Cond(d)
+		if ok1 && ok2 && ok3 && cc != 15 {
+			base := uint32(0x1A800000)
+			if sf(a) != 0 {
+				base = 0x9A800000
+			}
+			return base | uint32(rm)<<16 | uint32(cc)<<12 | uint32(rn)<<5 | uint32(rd), true
+		}
 	case "fmov":
-		// fmov xd, sn / fmov xd, xd
 		if n, ok1 := arm64FReg(a); ok1 {
 			if m, ok2 := arm64Reg(b); ok2 {
-				ok = true
-				code = 0x1E600000 | uint32(n)<<4 | uint32(m)<<5 // FMOV xd, Wn
-			} else if m, ok2 := arm64FReg(b); ok2 {
-				ok = true
-				code = 0x1E780000 | uint32(n)<<4 | uint32(m)<<5 // FMOV xd, Xm
+				return 0x1E600000 | uint32(n)<<4 | uint32(m)<<5, true
+			}
+		}
+		if n, ok1 := arm64FReg(b); ok1 {
+			if m, ok2 := arm64Reg(a); ok2 {
+				return 0x1E780000 | uint32(n)<<4 | uint32(m)<<5, true
 			}
 		}
 	case "fcvtzs":
 		rd, ok1 := arm64Reg(a)
 		dn, ok2 := arm64FReg(b)
-		ok = ok1 && ok2
-		code = 0x1B180000 | uint32(rd)<<4 | uint32(dn)<<5 | 0x6<<10 | 0<<22 // FCVTZS xd, Dn（默认模式）
+		if ok1 && ok2 {
+			return 0x1B180000 | uint32(dn)<<5 | 0x6<<10 | uint32(rd), true
+		}
 	case "fadd", "fsub", "fmul", "fdiv":
 		dn, ok1 := arm64FReg(a)
 		dm1, ok2 := arm64FReg(b)
 		dm2, ok3 := arm64FReg(c)
-		ok = ok1 && ok2 && ok3
-		switch mnem {
-		case "fadd":
-			code = 0x1E680000 | 8<<15 | uint32(dn)<<4 | uint32(dm1)<<5 | uint32(dm2)<<16
-		case "fsub":
-			code = 0x1E780000 | 8<<15 | uint32(dn)<<4 | uint32(dm1)<<5 | uint32(dm2)<<16
-		case "fmul":
-			code = 0x1E700000 | 8<<15 | uint32(dn)<<4 | uint32(dm1)<<5 | uint32(dm2)<<16
-		case "fdiv":
-			code = 0x1E880000 | 8<<15 | uint32(dn)<<4 | uint32(dm1)<<5 | uint32(dm2)<<16
+		if ok1 && ok2 && ok3 {
+			base := map[string]uint32{"fadd": 0x1E682800, "fsub": 0x1E782800, "fmul": 0x1E702800, "fdiv": 0x1E882800}[mnem]
+			return base | uint32(dn)<<4 | uint32(dm1)<<5 | uint32(dm2)<<16, true
 		}
 	case "mov":
-		// mov = orr rd, #imm / mov(rd, rm)
 		rd, ok1 := arm64Reg(a)
+		if !ok1 {
+			return 0, false
+		}
 		if strings.HasPrefix(b, "#") {
 			v, err := strconv.ParseInt(b[1:], 0, 64)
-			if err != nil {
+			if err != nil || v < 0 || v > 0xFFFF {
 				return 0, false
 			}
-			ok = ok1
-			if v < (1<<16) {
-				code = 0x52800000 | uint32(v)<<5 | uint32(rd)<<4 // MOVZ
-			} else {
-				code = 0x52800000 | uint32(v&0xFFFF)<<5 | uint32(rd)<<4 // 链接期补 movk
+			base := uint32(0x52800000)
+			if sf(a) != 0 {
+				base = 0xD2800000
 			}
-		} else {
-			rm, ok2 := arm64Reg(b)
-			ok = ok1 && ok2
-			code = 0x2A0F03E0 | uint32(rd)<<4 | uint32(rm)<<5 // ORR rd, #0? 用 ORR (extended)
-			// mov = ORR (extended register) rd, xzr, rm: 0x2A0F03E0 形式
-			code = 0xAA0F03E0 | uint32(rd)<<4 | uint32(rm)<<16 // MOV = ORR rd, #0 → 实际用 ORR(rd,xzr,rm)
-			code = 0x2A0F03E0 | uint32(rd)<<4 | uint32(rm)<<16
+			return base | uint32(v)<<5 | uint32(rd), true
 		}
+		rm, ok2 := arm64Reg(b)
+		if !ok2 {
+			return 0, false
+		}
+		base := uint32(0x2A0003E0)
+		if sf(a) != 0 {
+			base = 0xAA0003E0
+		}
+		return base | uint32(rm)<<16 | uint32(rd), true
 	case "movk":
 		rd, ok1 := arm64Reg(a)
-		v, err := strconv.ParseInt(b[1:], 0, 64)
-		ok = ok1 && err == nil
-		shift := 0
-		if idx := strings.Index(c, "lsl"); idx >= 0 {
-			if tail := strings.TrimSpace(c[idx+3:]); tail != "" {
-				if strings.HasPrefix(tail, "#") {
-					shift, _ = strconv.Atoi(tail[1:])
-				} else {
-					shift, _ = strconv.Atoi(tail)
-				}
-			}
+		v, err := strconv.ParseInt(strings.TrimPrefix(b, "#"), 0, 64)
+		if !ok1 || err != nil {
+			return 0, false
 		}
-		code = 0x52800000 | uint32(v&0xFFFF)<<5 | uint32(shift)<<21 | uint32(rd)<<4 // MOVK
+		shift := 0
+		c = strings.TrimSpace(c)
+		if idx := strings.Index(c, "lsl"); idx >= 0 {
+			tail := strings.TrimSpace(c[idx+3:])
+			tail = strings.TrimPrefix(tail, "#")
+			shift, _ = strconv.Atoi(strings.TrimSpace(tail))
+		}
+		base := uint32(0x72800000)
+		if sf(a) != 0 {
+			base = 0xF2800000
+		}
+		return base | uint32((shift/16)&3)<<21 | uint32(v&0xFFFF)<<5 | uint32(rd), true
 	case "ldr", "str", "strb", "ldur", "ldurb":
-		// 寻址 [base, #off] 可能在第二操作数（b）或第三（c），合并再解析
 		rs, _ := arm64Reg(a)
 		寻址 := b
 		if c != "" && !strings.HasPrefix(b, "[") {
 			寻址 = b + ", " + c
-		} else if strings.HasPrefix(b, "[") {
-			寻址 = b
 		}
 		ok, code = arm64LoadStore(mnem, rs, 寻址, "")
-	case "ldp":
-		// 第 6045 轮修：r1=ops[0] r2=ops[1] 直接取（原 split a 只能得 1 寄存器 → r2 缺失 ok=false code=0 → stp/ldp 编码 0 丢失）
-		// Rt 位 4:0(<<0) Rn 位 9:5(<<5) Rt2 位 14:10(<<10) imm7 位 21:15(<<15)；L=1(位 22) base 0xC8B00C09
+		return code, ok
+	case "ldp", "stp":
 		r1, ok1 := arm64Reg(a)
 		r2, ok2 := arm64Reg(b)
-		ok = ok1 && ok2
-		if off, ok3 := arm64Off(c); ok3 && off%8 == 0 {
-			imm7 := off / 8 // STP/LDP signed offset 单位 8 字节
-			ok = ok && imm7 >= -128 && imm7 <= 127
-			code = 0xC8B00C00 | uint32(uint32(imm7)&0x7F)<<15 | 31<<5 | uint32(r2)<<10 | uint32(r1)<<0
+		off, ok3 := arm64Off(c)
+		if !ok1 || !ok2 || !ok3 || off%8 != 0 {
+			return 0, false
 		}
-	case "stp":
-		// 第 6045 轮修：r1=ops[0] r2=ops[1] 直接取（原 split a 只能得 1 寄存器 → r2 缺失）+ Rt 位 4:0(<<0) Rn 位 9:5(<<5) Rt2 位 14:10(<<10) imm7 位 21:15(<<15)；L=0 base 0xC8000C00
-		r1, ok1 := arm64Reg(a)
-		r2, ok2 := arm64Reg(b)
-		ok = ok1 && ok2
-		if off, ok3 := arm64Off(c); ok3 && off%8 == 0 {
-			imm7 := off / 8 // STP signed offset 单位 8 字节
-			ok = imm7 >= -128 && imm7 <= 127
-			// STP (signed offset): base 0xC8000C00 | imm7<<15 | Rn(=31 sp)<<5 | Rt2<<10 | Rt<<0
-			code = 0xC8000C00 | uint32(uint32(imm7)&0x7F)<<15 | 31<<5 | uint32(r2)<<10 | uint32(r1)<<0
+		imm7 := off / 8
+		if imm7 < -64 || imm7 > 63 {
+			return 0, false
 		}
-	default:
-		ok = false
+		base := uint32(0xA9000000) // stp 64
+		if mnem == "ldp" {
+			base = 0xA9400000
+		}
+		if strings.HasPrefix(a, "w") {
+			if mnem == "ldp" {
+				base = 0x29400000
+			} else {
+				base = 0x29000000
+			}
+		}
+		return base | uint32(imm7&0x7F)<<15 | uint32(r2)<<10 | 31<<5 | uint32(r1), true
 	}
-	return code, ok
+	return 0, false
 }
 
 func arm64Cond(cc string) int {
 	switch cc {
 	case "eq", "==":
 		return 0
-	case "ne":
+	case "ne", "!=":
 		return 1
-	case "lt", "<":
+	case "hs", "cs", ">=":
 		return 2
-	case "ge":
+	case "lo", "cc", "<":
 		return 3
-	case "gt", ">":
-		return 4
-	case "le":
-		return 5
-	case "hs":
-		return 6
-	case "lo":
-		return 7
 	case "mi":
-		return 8
+		return 4
 	case "pl":
-		return 9
+		return 5
 	case "vs":
-		return 10
+		return 6
 	case "vc":
+		return 7
+	case "hi", ">":
+		return 8
+	case "ls", "<=":
+		return 9
+	case "ge":
+		return 10
+	case "lt":
 		return 11
-	case "hi":
+	case "gt":
 		return 12
-	case "ls":
+	case "le":
 		return 13
 	case "al":
 		return 14
@@ -453,74 +475,78 @@ func arm64Off(s string) (int, bool) {
 	return v, true
 }
 
-// arm64LoadStore 编码 ldr/str（[base, #off]）。
+// arm64LoadStore 编码 ldr/str/strb/ldurb（[base, #off]）。
 func arm64LoadStore(op string, rt int, base, offs string) (bool, uint32) {
-	// 偏移范围按操作数编码位宽：ldr/str 是 12-bit signed（±2048），strb/ldurb 是 7-bit signed（±128）。
-	// 第 6042 轮修：原一刀切 ±512 过紧，后端 arm64.go 槽偏移（变量/记录字段槽累加）可超 511
-	// （引导器 cha_ceng_ming 函数 31 槽 + 记录字段槽 → 偏移 512/560），strb 类才需 ≤128。
-	上限 := 2047
-	if op == "strb" || op == "ldurb" {
-		上限 = 127
-	}
-	// base 形式: sp / x3 / [sp,#16] 整体（合并后单操作数）
 	b := strings.TrimSpace(base)
-	if strings.HasPrefix(b, "[") {
-		in := strings.TrimPrefix(b, "[")
-		in = strings.TrimSuffix(in, "]")
-		parts := strings.Split(in, ",")
-		if len(parts) == 1 {
-			p := strings.TrimSpace(parts[0])
-			// 单部分 [reg]（base 寄存器无偏移）→ 偏移 0
-			if br, ok := arm64Reg(p); ok {
-				return loadStoreOp(op, 0, br, rt)
-			}
-			// 单部分 [N]（裸偏移，base 隐含 x0）：rt 自研汇编数据引用占位
-			off, ok := arm64Off(p)
-			if !ok || off < -上限 || off > 上限 {
-				return false, 0
-			}
-			return loadStoreOp(op, off, 0, rt)
-		}
-		if len(parts) != 2 {
+	if !strings.HasPrefix(b, "[") {
+		br, ok := arm64Reg(b)
+		if !ok {
 			return false, 0
 		}
-		br, ok := arm64Reg(strings.TrimSpace(parts[0]))
-		off, ok2 := arm64Off(strings.TrimSpace(parts[1]))
-		if !ok || !ok2 {
-			return false, 0
-		}
-		if off < -上限 || off > 上限 {
-			return false, 0
+		off := 0
+		if offs != "" {
+			off, _ = arm64Off(offs)
 		}
 		return loadStoreOp(op, off, br, rt)
 	}
-	br, ok := arm64Reg(b)
-	if !ok {
+	in := strings.TrimPrefix(b, "[")
+	in = strings.TrimSuffix(in, "]")
+	parts := strings.Split(in, ",")
+	if len(parts) == 1 {
+		p := strings.TrimSpace(parts[0])
+		if br, ok := arm64Reg(p); ok {
+			return loadStoreOp(op, 0, br, rt)
+		}
+		off, ok := arm64Off(p)
+		if !ok {
+			return false, 0
+		}
+		return loadStoreOp(op, off, 0, rt)
+	}
+	if len(parts) != 2 {
 		return false, 0
 	}
-	off := 0
-	if offs != "" {
-		off, _ = arm64Off(offs)
-	}
-	if off < -上限 || off > 上限 {
+	br, ok := arm64Reg(strings.TrimSpace(parts[0]))
+	off, ok2 := arm64Off(strings.TrimSpace(parts[1]))
+	if !ok || !ok2 {
 		return false, 0
 	}
 	return loadStoreOp(op, off, br, rt)
 }
 
-// loadStoreOp 按操作类型编码 LDR/STR（半字/全字/字节/有符号字节）。
+// loadStoreOp 按操作类型编码 LDR/STR（64 位无符号偏移）、LDRB/STRB、LDUR。
 func loadStoreOp(op string, off int, br, rt int) (bool, uint32) {
 	switch op {
 	case "ldr":
-		return true, 0xF9400009 | uint32(off)<<10 | uint32(br)<<5 | uint32(rt)<<4
+		if off%8 != 0 || off < 0 || off > 32760 {
+			return false, 0
+		}
+		return true, 0xF9400000 | uint32(off/8)<<10 | uint32(br)<<5 | uint32(rt)
 	case "str":
-		return true, 0xF8000009 | uint32(off)<<10 | uint32(br)<<5 | uint32(rt)<<4
-	case "ldurb": // 字节无符号读 0x39000009: size=11
-		return true, 0x39000009 | uint32(off)<<10 | uint32(br)<<5 | uint32(rt)<<4
-	case "strb": // 字节存 0x38000009: size=11
-		return true, 0x38000009 | uint32(off)<<10 | uint32(br)<<5 | uint32(rt)<<4
+		if off%8 != 0 || off < 0 || off > 32760 {
+			return false, 0
+		}
+		return true, 0xF9000000 | uint32(off/8)<<10 | uint32(br)<<5 | uint32(rt)
+	case "ldurb", "ldrb":
+		if off < 0 || off > 4095 {
+			return false, 0
+		}
+		return true, 0x39400000 | uint32(off)<<10 | uint32(br)<<5 | uint32(rt)
+	case "strb":
+		if off < 0 || off > 4095 {
+			return false, 0
+		}
+		return true, 0x39000000 | uint32(off)<<10 | uint32(br)<<5 | uint32(rt)
 	case "ldur":
-		return true, 0xF9C00009 | uint32(off)<<10 | uint32(br)<<5 | uint32(rt)<<4
+		if off < -256 || off > 255 {
+			return false, 0
+		}
+		return true, 0xF8400000 | uint32(off&0x1FF)<<12 | uint32(br)<<5 | uint32(rt)
+	case "stur":
+		if off < -256 || off > 255 {
+			return false, 0
+		}
+		return true, 0xF8000000 | uint32(off&0x1FF)<<12 | uint32(br)<<5 | uint32(rt)
 	}
 	return false, 0
 }
@@ -559,8 +585,6 @@ func 汇编arm64(源 string) (*ArmText, error) {
 				if line == "" {
 					continue // 纯标签行
 				}
-			} else {
-				continue // 非标签行（.text: 段指令等）
 			}
 		}
 		// 指令
@@ -605,69 +629,54 @@ func 汇编arm64(源 string) (*ArmText, error) {
 		if strings.TrimSpace(cur) != "" {
 			ops = append(ops, strings.TrimSpace(cur))
 		}
-		// 分支/调用：留偏移槽 + 重定位。条件分支 b.lo/b.ge/beq 等统一标记（switch 用 isBranch）
-		isBranch := mnem == "b" || mnem == "bl" || mnem == "cbz" || mnem == "cbnz" ||
-			strings.HasPrefix(mnem, "b.") ||
-			(len(mnem) >= 3 && mnem[0] == 'b' && !strings.Contains(mnem, "."))
-		_ = isBranch
-		switch mnem {
-		case "b", "b.eq", "b.ne", "b.ge", "b.lt", "b.gt", "b.le", "b.lo", "b.hs", "b.hi", "b.ls", "b.loose", "bl", "cbz", "cbnz", "beq", "bne", "bge", "ble":
-			// 条件分支 b.cc：助记符带条件后缀，目标在 ops[0]
-			基础 := mnem
-			if i := strings.LastIndex(mnem, "."); i > 0 {
-				基础 = mnem[:i]
+		// 分支/调用：留偏移槽 + 重定位（链接器按占位指令 opcode 回填 imm）。
+		isCondB := strings.HasPrefix(mnem, "b.") && mnem != "b."
+		if mnem == "b" || mnem == "bl" || isCondB || mnem == "cbz" || mnem == "cbnz" {
+			symNorm := func(raw string) string {
+				return strings.ToLower(strings.TrimPrefix(raw, "_"))
 			}
-			if 基础 == "b" && len(mnem) > 1 && mnem[1] == '.' {
-				// b.ge/b.lt 等条件分支：占位 B 0x14000000 + 重定位（链接期 arm64RelSym 填条件+imm）
-				if len(ops) == 0 {
+			var sym string
+			var code uint32
+			switch {
+			case mnem == "cbz" || mnem == "cbnz":
+				if len(ops) < 2 {
+					return nil, fmt.Errorf("汇编：%s 缺操作数", mnem)
+				}
+				r, ok := arm64Reg(ops[0])
+				if !ok {
+					return nil, fmt.Errorf("汇编：%s 寄存器未识别 %s", mnem, ops[0])
+				}
+				sym = symNorm(ops[1])
+				base := uint32(0xB4000000)
+				if mnem == "cbnz" {
+					base = 0xB5000000
+				}
+				if strings.HasPrefix(ops[0], "w") {
+					base -= 0x80000000
+				}
+				code = base | uint32(r)
+			case isCondB:
+				if len(ops) < 1 {
 					return nil, fmt.Errorf("汇编：%s 缺目标", mnem)
 				}
-				sym := strings.TrimPrefix(ops[0], "_")
-				if _, known := t.Syms[sym]; !known {
-					t.Syms[sym] = &ArmSym{Name: sym, Value: -1}
+				cc := arm64Cond(mnem[2:])
+				if cc == 15 {
+					return nil, fmt.Errorf("汇编：%s 条件码未识别", mnem)
 				}
-				t.Rels = append(t.Rels, ArmRel{Offset: len(t.Code), Kind: "bb", Sym: sym})
-				t.appendCode(0x14000000) // B imm26 占位（链接期填条件+imm）
-				continue
-			}
-			if len(ops) == 0 {
-				return nil, fmt.Errorf("汇编：%s 缺目标", mnem)
-			}
-			// 立即数分支（罕见）
-			if strings.HasPrefix(ops[0], "#") {
-				code, ok := arm64Encode(mnem, ops[0], "", "")
-				if !ok {
-					return nil, fmt.Errorf("汇编：%s 立即数未实现", mnem)
+				sym = symNorm(ops[0])
+				code = 0x54000000 | uint32(cc)
+			default:
+				if len(ops) < 1 {
+					return nil, fmt.Errorf("汇编：%s 缺目标", mnem)
 				}
-				t.appendCode(code)
-				continue
-			}
-			// 符号目标
-			sym := strings.TrimPrefix(ops[0], "_")
-			_, known := t.Syms[sym]
-			var code uint32
-			switch mnem {
-			case "b":
-				code = 0x14000000 | 0 // B imm26（占位）
-			case "bl":
-				code = 0x94000000 // BL imm26（占位）
-			case "cbz":
-				code = 0xB4000000 // CBZ xN, label（Rt 位 4:0，第 6045 轮修原 r<<4 位错）
-				if len(ops) >= 1 {
-					if r, ok := arm64Reg(ops[0]); ok {
-						code = 0xB4000000 | uint32(r)<<0
-					}
-				}
-			case "cbnz":
-				code = 0x34000000 // CBNZ xN, label（Rt 位 4:0，第 6045 轮修原 r<<4 位错）
-				if len(ops) >= 1 {
-					if r, ok := arm64Reg(ops[0]); ok {
-						code = 0x34000000 | uint32(r)<<0
-					}
+				sym = symNorm(ops[0])
+				if mnem == "bl" {
+					code = 0x94000000
+				} else {
+					code = 0x14000000
 				}
 			}
-			// 目标符号（可能前向）
-			if !known {
+			if _, known := t.Syms[sym]; !known {
 				t.Syms[sym] = &ArmSym{Name: sym, Value: -1}
 			}
 			t.Rels = append(t.Rels, ArmRel{Offset: len(t.Code), Kind: "bb", Sym: sym})
@@ -681,7 +690,7 @@ func 汇编arm64(源 string) (*ArmText, error) {
 				return nil, fmt.Errorf("汇编：adrp 缺操作数")
 			}
 			if r, ok2 := arm64Reg(ops[0]); ok2 {
-				sym := ops[1]
+				sym := strings.ToLower(ops[1])
 				if _, known := t.Syms[sym]; !known {
 					t.Syms[sym] = &ArmSym{Name: sym, Value: -1}
 				}
@@ -705,7 +714,7 @@ func 汇编arm64(源 string) (*ArmText, error) {
 				}
 			}
 			// 非符号的 :lo12:（罕见）→ 普通 add 注册
-			code, ok := arm64Encode("add", ops[0], ops[1], ops[2])
+			code, ok := arm64Encode("add", ops[0], ops[1], ops[2], "")
 			if !ok {
 				return nil, fmt.Errorf("汇编：add :lo12: 操作数未识别")
 			}
@@ -713,7 +722,7 @@ func 汇编arm64(源 string) (*ArmText, error) {
 			continue
 		}
 		// 普通指令
-		a, b, c := "", "", ""
+		a, b, c, d := "", "", "", ""
 		if len(ops) > 0 {
 			a = ops[0]
 		}
@@ -723,7 +732,10 @@ func 汇编arm64(源 string) (*ArmText, error) {
 		if len(ops) > 2 {
 			c = ops[2]
 		}
-		code, ok := arm64Encode(mnem, a, b, c)
+		if len(ops) > 3 {
+			d = ops[3]
+		}
+		code, ok := arm64Encode(mnem, a, b, c, d)
 		if !ok {
 			return nil, fmt.Errorf("汇编：未识别指令 %s %s", mnem, rest)
 		}

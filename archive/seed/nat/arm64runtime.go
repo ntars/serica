@@ -49,23 +49,27 @@ lrre:
 `) +
 		rtFunc("rt_print_i64", rtPrintI64) +
 		rtFunc("rt_print_text",`
+  str x0, [sp, #0]
   bl _rt_strlen
-  mov x1, x0
+  mov x2, x0
+  ldr x1, [sp, #0]
   mov x0, #1
-  bl _rt_wa
+  bl _write
 `) +
 		rtFunc("rt_print_textln",`
+  str x0, [sp, #0]
   bl _rt_strlen
-  mov x1, x0
+  mov x2, x0
+  ldr x1, [sp, #0]
   mov x0, #1
-  bl _rt_wa
-  // 第6690轮: 换行缓冲用外层帧 [sp,#16] (去内层sub8/add8双层帧)
+  bl _write
+  // 换行缓冲用外层帧 [sp,#16]
   mov x0, #10
   strb w0, [sp, #16]
   add x1, sp, #16
   mov x0, #1
   mov x2, #1
-  bl _rt_wa
+  bl _write
 `) +
 		rtFunc("rt_print_bool",`
   // 第6690轮修: 去内层prologue(外层rtFunc已sub48/stp#40, 双层帧致ldp#40越界→139); 缓冲用[sp,#16..]避开外层stp#40区
@@ -94,14 +98,14 @@ lpb0:
 lpbw:
   mov x0, #1
   mov x2, #3
-  bl _rt_wa
+  bl _write
   // 换行
   add x1, sp, #24
   mov x8, #0x0a
   strb w8, [sp, #24]
   mov x0, #1
   mov x2, #1
-  bl _rt_wa
+  bl _write
 `) +
 		rtFunc("rt_print_f64",`
   fcvtzs x0, d0
@@ -122,33 +126,22 @@ lpbw:
   add x1, sp, #16
   mov x0, #1
   mov x2, #4
-  bl _rt_wa
+  bl _write
   mov x0, #1
-  svc 93
+  mov x16, #1
+  svc #0x80
 lefr:
 `) +
-		rtFunc("rt_wa",`
-  cbz x2, lwad
-  mov x3, x0
-  mov x4, x1
-  mov x5, x2
-lwal:
-  cbz x5, lwad
-  mov x0, x3
-  mov x1, x4
-  mov x2, x5
-  svc 64
-  cbz x0, lwad
-  cmp x0, x5
-  bge lwan
-  add x4, x4, x0
-  sub x5, x5, x0
-  b lwal
-lwan:
-  mov x0, x5
-  b lwal
-lwad:
+		// _write：Darwin arm64 write(2) 系统调用包装（x16=4，svc #0x80）。
+		// 参数/返回同 libc write(fd=x0, buf=x1, len=x2)→x0。
+		rtFunc("write",`
+  mov x16, #4
+  svc #0x80
 `) +
+		// rt_wa：libc write 跳板（第 104 轮：原 svc 64 在 macOS 不可靠；libc 经 __got 绑定）。
+		// 参数 x0=fd x1=buf x2=len（调用方已设好）。不单独成 .globl 函数——所有调用方
+		// 直接 bl _write（crt0 桩），此处仅为占位说明（无机器码）。
+		"" +
 		rtFunc("rt_strlen",`
   cbz x0, lsl0
 lsl:
@@ -233,28 +226,27 @@ lcbe:
 // rtFunc 把函数体包成 .globl 标签 + 保存/恢复 帧（x29/x30）。
 func rtFunc(名, 体 string) string {
 	// 48B 栈帧（rt_print_bool/concat 等需栈缓冲；判据3 自包含，避免嵌套帧破坏）
-	return fmt.Sprintf("\n.globl _%s\n_%s:\n  sub sp, sp, #48\n  stp x29, x30, [sp, #40]\n  add x29, sp, #40\n%s\n  ldp x29, x30, [sp, #40]\n  add sp, sp, #48\n  ret\n", 名, 名, 体)
+	return fmt.Sprintf("\n.globl _%s\n_%s:\n  sub sp, sp, #144\n  stp x29, x30, [sp, #128]\n  add x29, sp, #128\n%s\n  ldp x29, x30, [sp, #128]\n  add sp, sp, #144\n  ret\n", 名, 名, 体)
 }
 
-// rtPrintI64：i64 → 十进制文本 → write(1)。栈缓冲 32B，逐位 sdiv 10 逆序输出。
+// rtPrintI64：i64 → 十进制文本 → write(1)。
+// 第 104 轮（SC-01）修：128B 缓冲（[sp,#64..#95]）+ 指针存 [sp,#0]/[#8]（远离开帧底，
+// 避开 macOS 写栈底保护页——48B 帧触 EXC_BAD_ACCESS 139 的根因）。
 const rtPrintI64 = `
-  // 栈缓冲 32B（[16..47] 数字逆序，[0] 负号，[32 相对] 换行）；指针存 [sp,#20]/[#24]。
-  // 第6761轮记录: 曾尝试改 __DATA 段 _hexbuf(ADRP) 修 sp 异常 139，但 as/cc 拒 text-relocation、
-  // 自研链接 codesign 137，两链接路径均阻塞 → 回退栈缓冲（139 残差 = svc 对象初始 sp 异常）。
-  add x8, sp, #16
-  str x8, [sp, #24]
-  add x9, sp, #16
-  str x9, [sp, #20]
+  add x8, sp, #64
+  str x8, [sp, #0]
+  add x9, sp, #64
+  str x9, [sp, #8]
   mov x10, x0
   cmp x10, #0
   b.ge lpi_nego
   neg x10, x10
-  add x11, sp, #0
+  strb wzr, [sp, #64]
   mov w12, #45
-  strb w12, [x11]
-  ldr x8, [sp, #24]
+  strb w12, [sp, #65]
+  ldr x8, [sp, #0]
   add x8, x8, #1
-  str x8, [sp, #24]
+  str x8, [sp, #0]
 lpi_nego:
   mov x12, #0
 lpi_zero:
@@ -265,33 +257,44 @@ lpi_zero:
   sdiv x15, x13, x14
   msub x16, x15, x14, x13
   add x16, x16, #48
-  ldr x8, [sp, #24]
+  ldr x8, [sp, #0]
   strb w16, [x8]
   add x8, x8, #1
-  str x8, [sp, #24]
+  str x8, [sp, #0]
   mov x10, x15
   b lpi_zero
 lpi_zero_done:
-  ldr x8, [sp, #24]
-  ldr x9, [sp, #20]
+  // 0 也要输出一位 '0'
+  ldr x8, [sp, #0]
+  ldr x9, [sp, #8]
+  cmp x8, x9
+  b.ne lpi_out
+  mov w16, #48
+  strb w16, [x8]
+  add x8, x8, #1
+  str x8, [sp, #0]
 lpi_out:
+  // 每次迭代从栈槽重载指针（syscall 可能破坏 x8/x9 等 caller-saved 寄存器）
+  ldr x8, [sp, #0]
+  ldr x9, [sp, #8]
   cmp x8, x9
   b.le lpi_out_end
   sub x8, x8, #1
-  str x8, [sp, #24]
-  ldr x8, [sp, #24]
+  str x8, [sp, #0]
+  ldr x8, [sp, #0]
   ldurb w16, [x8]
   mov x1, x8
   mov x0, #1
   mov x2, #1
-  bl _rt_wa
+  bl _write
   b lpi_out
 lpi_out_end:
-  add x8, sp, #0
+  add x8, sp, #64
+  mov w9, #10
+  strb w9, [x8]
   mov x1, x8
-  mov x1, x8
-  mov w2, #10
+  mov w2, #1
   mov x0, #1
-  bl _rt_wa
+  bl _write
 `
 
