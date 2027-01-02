@@ -1427,6 +1427,27 @@ func cmdBuild(args []string) {
 
 // cmdRun 编译并运行（手册 §3.2 / §12.1：serica run <file> [--参数 …]）。
 // 流程与 cmdBuild 的 llvm-ir 分支一致，只在最后一步执行产物并把退出码透传。
+// 自研链可用 arm64 主机上自研 arm64 原生链（纯 Go 汇编+链接+签名）能否执行：
+// 本机架构是 arm64 且未禁用自研签名（SERICA_SELF_CODESIGN=0 红探针保持红色）。
+func 自研链可用() bool {
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		return false
+	}
+	if os.Getenv("SERICA_SELF_CODESIGN") == "0" {
+		return false
+	}
+	return true
+}
+
+// 自研链优先 SC-06b：arm64 主机上未显式 --target 时默认走自研 arm64 链。
+// 显式 --target 原样保留（llvm-ir|go|c|rust|x86_64|arm64|wasm 语义不变）。
+func 自研链优先(目标 string) string {
+	if 目标 != "llvm-ir" || !自研链可用() {
+		return 目标
+	}
+	return "arm64"
+}
+
 func cmdRun(args []string) {
 	if len(args) == 0 {
 		fmt.Println("用法：serica run <file.serica> [--target llvm-ir|go|c|rust] [--参数 …]")
@@ -1469,6 +1490,10 @@ func cmdRun(args []string) {
 		lower.SetNoException(true)
 		defer lower.SetNoException(false)
 	}
+	// SC-06b：arm64 主机上默认目标走自研 arm64 原生链（不调 clang/cc/go）；
+	// 自研链执行失败时先打印明确降级说明再回退 llvm-ir，绝不静默。
+	显式目标 := 目标
+	目标 = 自研链优先(目标)
 	if _, err := os.Stat(文件); err != nil {
 		fmt.Printf("错误：无法读取文件 %s: %v\n", 文件, err)
 		os.Exit(1)
@@ -1495,13 +1520,21 @@ func cmdRun(args []string) {
 		运行.Stderr = os.Stderr
 		运行.Stdin = os.Stdin
 		if err := 运行.Run(); err != nil {
-			if ee, ok := err.(*exec.ExitError); ok {
-				os.Exit(ee.ExitCode())
+			if 显式目标 == "llvm-ir" && 自研链可用() {
+				// SC-06b：默认（未显式 --target）自研 arm64 链失败 → 明确降级说明后
+				// 回退 llvm-ir/外部后端，绝不静默。
+				fmt.Fprintf(os.Stderr, "[降级] 自研 arm64 链失败：%v，回退 llvm-ir/外部后端（自研链当前仅覆盖整数等子集，文本/浮点等能力走外部 clang）\n", err)
+				目标 = "llvm-ir"
+			} else {
+				if ee, ok := err.(*exec.ExitError); ok {
+					os.Exit(ee.ExitCode())
+				}
+				fmt.Printf("运行失败：%v\n", err)
+				os.Exit(1)
 			}
-			fmt.Printf("运行失败：%v\n", err)
-			os.Exit(1)
+		} else {
+			return
 		}
-		return
 	default:
 		fmt.Printf("目标 %s 未实现（本版支持 llvm-ir|go|c|rust|x86_64|arm64|wasm）\n", 目标)
 		os.Exit(2)

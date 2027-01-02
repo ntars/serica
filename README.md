@@ -20,7 +20,7 @@
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev/)
 
-> **Current state (must read)**: `1.0.0`, **M9** (all three self-hosting criteria 100%). All four targets — LLVM IR, Rust, C and Go — are connected and produce executables; `go run ./seed gate` **passes fully** (build / vet / test / consistency / version / nowords).
+> **Current state (must read)**: `1.0.0`, **M9** (all three self-hosting criteria 100%). All four targets — LLVM IR, Rust, C and Go — are connected and produce executables; **on arm64 hosts the native `arm64` self-developed chain (assembler + linker + ad-hoc signature) is now the default** for `serica run` / `serica test` (zero external clang/cc/go). The `go` / `c` / `rust` targets are **external toolchain interop backends** (not zero-external-dependency builds — they invoke downstream `go` / `gcc` / `rustc`). `go run ./seed gate` **passes fully** (build / vet / test / consistency / version / nowords).
 >
 > | Layer | Status |
 > |---|---|
@@ -160,8 +160,9 @@ Serica source / Python / JS / Go / C / Rust / Dart
 | `serica ir <file>` | ✅ | Prints the lowered `.sir` text |
 | `serica build <file> --target go` | ✅ | Generates Go source or directly produces an executable |
 | `serica build <file> --target llvm-ir` | ✅ | Generates LLVM IR text, then runs `llc` + linker to produce an executable |
-| `serica build --target c / rust` | ✅ | Generates source and invokes downstream toolchains to produce an executable |
-| `serica run <file>` | ✅ | Compiles and runs; output matches `.expected` |
+ | `serica build <file> --target arm64` | ✅ | Native arm64: self-developed assembler + linker + ad-hoc signature (zero external toolchain, integer subset) |
+ | `serica build <file> --target go / c / rust` | ✅ | **External toolchain interop backend** (not zero-external-dependency build; invokes downstream `go` / `gcc` / `rustc`) |
+ | `serica run <file>` | ✅ | Compiles and runs; on arm64 hosts defaults to the native `arm64` self-developed chain (no clang/cc/go); on self-chain failure prints a `[降级]` notice then falls back to `llvm-ir` / external backend |
 | `serica fmt <file>` | ✅ | Formatting (§1.2.1), `--check` verify mode |
 | `serica doc <file>` | ✅ | Markdown documentation generation (`archive/seed/docgen`) |
 | `serica pack` | ✅ | `.spkg` packaging (`--检查` / `--解包`) |

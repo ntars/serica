@@ -8,7 +8,7 @@ P3 Dart。这份文档说的是 P2：Rust → Serica 的转换器，落在 `seed
 
 ```bash
 ./serica convert rust 程序.rs -o 程序.serica
-./serica run 程序.serica --target go|c|rust|llvm-ir
+./serica run 程序.serica --target go|c|rust|llvm-ir   # go/c/rust 为外部工具链互操作后端（非零外部依赖构建）
 ```
 
 ## 支持的子集

@@ -121,7 +121,7 @@ SERICA_CASES_DIR=tests/标准库 bash scripts/acceptance/four-targets.sh | grep 
 
 ```bash
 ./serica run prog.serica --无异常          # 运行时错误：出错啦（退出码 2）
-./serica run prog.serica --无异常 --target rust   # 同上
+./serica run prog.serica --无异常 --target rust   # 同上（rust 为外部工具链互操作后端，非零外部依赖构建）
 ```
 
 ## 六、已知限制

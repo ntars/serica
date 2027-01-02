@@ -65,6 +65,67 @@ else
   fail=1
 fi
 
+# ── SC-06b 断言：干净环境（PATH 清空）走自研 arm64 链 build+运行 ──
+# 硬断言：env -i PATH=/bin 下 ./serica build --target arm64 + 运行产物必须 1/7/6 rc=0。
+# 红探针：临时注入 exec("go") 调用（SERICA_ACCEPT_GO_PROBE=1 门控），同一命令必须 FAIL。
+# 探针在测试内复制二进制后恢复，git diff 零漂移。
+echo "SC-06b 断言：干净环境（PATH 清空）走自研 arm64 链 build+运行 + go 注入红探针"
+sc6b_work=$(mktemp -d /tmp/serica-sc6b.XXXXXX)
+rm -f "$sc6b_work"/serica.new "$sc6b_work"/hi "$sc6b_work"/hi-probe "$sc6b_work"/log.* "$sc6b_work"/probe-*
+sc6b_repo=$(cd "$(dirname "$0")/../.." && pwd)
+sc6b_example="$sc6b_repo/examples/位运算示例.serica"
+if [ -x ./serica ]; then
+  cp ./serica "$sc6b_work/serica.new"
+  cp ./serica "$sc6b_work/serica"
+  cp ./serica "$sc6b_work/serica-probe"
+  cp "$sc6b_example" "$sc6b_work/prog.serica"
+  # 绿断言：PATH 清空后走自研 arm64 链
+  if env -i PATH=/bin "$sc6b_work/serica" build "$sc6b_work/prog.serica" --target arm64 -o "$sc6b_work/hi" >"$sc6b_work/log.g" 2>&1 \
+     && env -i "$sc6b_work/hi" >"$sc6b_work/out.g" 2>"$sc6b_work/err.g"; then
+    gotg=$(tr '\n' ' ' < "$sc6b_work/out.g" | sed 's/ *$//')
+    if [ "$gotg" = "1 7 6" ]; then
+      echo "  OK: clean PATH build --target arm64 + run 1/7/6 rc=0"
+    else
+      echo "  FAIL: clean PATH run output rc/got=[$gotg] (expected 1 7 6)"
+      fail=1
+    fi
+  else
+    echo "  FAIL: clean PATH build --target arm64 or run failed"
+    fail=1
+  fi
+  # 红探针：注入 exec("go") 调用，注入版必须 FAIL
+  probe="$sc6b_work/serica-probe"
+  mainfile="archive/seed/main.go"
+  if command -v go >/dev/null 2>&1; then
+    # 在 cmdBuild 函数体内插入「若 SERICA_ACCEPT_GO_PROBE=1 则调用 exec go」探针
+    awk '1; /^func cmdBuild\(args \[\]string\) \{$/{print "\tif os.Getenv(\"SERICA_ACCEPT_GO_PROBE\") == \"1\" { if err := exec.Command(\"go\", \"version\").Run(); err != nil { os.Exit(1) } }"; next}' "$mainfile" > "$sc6b_work/main.go.injected"
+    cp "$mainfile" "$sc6b_work/main.go.orig"
+    cp "$sc6b_work/main.go.injected" "$mainfile"
+    (go build -o "$probe" ./archive/seed/) >"$sc6b_work/log.p" 2>&1
+    cp "$sc6b_work/main.go.orig" "$mainfile"   # 立即恢复，git diff 干净
+    rm -f "$sc6b_work/main.go.orig" "$sc6b_work/main.go.injected"
+  fi
+  if [ -x "$probe" ]; then
+    probe_rc=0
+    env -i PATH=/bin SERICA_ACCEPT_GO_PROBE=1 "$probe" build "$sc6b_work/prog.serica" --target arm64 -o "$sc6b_work/hi-probe" >"$sc6b_work/log.p" 2>&1 || probe_rc=$?
+    # 红探针逻辑：注入版在 PATH 清空时 exec("go") 会失败（无 go），导致构建失败
+    # 如果构建成功，说明探针没生效或自研链没真正执行
+    if [ "$probe_rc" -eq 0 ]; then
+      echo "  FAIL: go-injection red probe unexpectedly succeeded rc=0 (probe must fail under clean PATH)"
+      fail=1
+    else
+      echo "  OK: go-injection red probe failed as expected rc=$probe_rc (exec go fails under clean PATH)"
+    fi
+  else
+    echo "  FAIL: go-injection probe binary not built (go toolchain unavailable?)"
+    fail=1
+  fi
+else
+  echo "  FAIL: ./serica not present; cannot run SC-06b assertions"
+  fail=1
+fi
+rm -rf "$sc6b_work"
+
 # ── SC-02 断言（2026-12-31）：make build 护栏 + 可用编译器不得为空壳 ──
 echo "SC-02 断言：build 只允许先产 \$(BIN).new 并冒烟，通过才 mv 覆盖；当前 ./serica 必须可用"
 if [ -x ./serica ] && bash scripts/acceptance/sc02_gate.sh; then

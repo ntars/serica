@@ -8,7 +8,7 @@
 
 ```bash
 ./serica convert dart 程序.dart -o 程序.serica
-./serica run 程序.serica --target go|c|rust|llvm-ir
+./serica run 程序.serica --target go|c|rust|llvm-ir   # go/c/rust 为外部工具链互操作后端（非零外部依赖构建）
 ```
 
 ## 一个绕不开的前提：Dart 的标识符只能是 ASCII
