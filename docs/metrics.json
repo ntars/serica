@@ -12,14 +12,13 @@
     "go",
     "clang",
     "rustc",
-    "cc",
-    "codesign"
+    "cc"
   ],
   "external_toolchains_used": true,
   "final_goal": "FAIL",
   "final_goal_note": "严格口径 17 条判据未达标；见 bash scripts/acceptance/final-goal.sh 与 criteria34_strict.sh",
   "measured_at": "2027-01-02",
-  "native_run_arm64_selfdev_note": "自研 arm64 链打通：16KB 页对齐 + Mach-O flags 0x200085/LC_LOAD_DYLINKER/LC_LOAD_DYLIB libSystem/__LINKEDIT + Darwin 系统调用 ABI（x16/svc#0x80）+ 汇编器编码修复；make nat TARGET=arm64 产出 bin/arm64_test，codesign --force --sign - rc=0 且 codesign -dv 显示 adhoc 已签名，otool -l 含 LC_UUID/LC_MAIN，运行输出 60（匹配 tests/标准库/位运算_基本.expected）rc=0，run --target arm64 examples/位运算示例.serica 输出 1/7/6 rc=0。arm64 自研后端当前覆盖整数子集（标准库全量 14/194），四目标默认保持 4 目标并可 SERICA_WITH_ARM64=1 追加 arm64。",
+  "native_run_arm64_selfdev_note": "自研 arm64 链打通：16KB 页对齐 + Mach-O flags 0x200085/LC_LOAD_DYLINKER/LC_LOAD_DYLIB libSystem/__LINKEDIT（filesize 覆盖符号表+补齐+签名区）+ Darwin 系统调用 ABI（x16/svc#0x80）+ 汇编器编码修复 + 自研 ad-hoc 签名（自研签名区生成 CS_SuperBlob/CodeDirectory/SHA-256 代码槽，零外部 codesign；SERICA_SELF_CODESIGN=0 红探针未签名运行 SIGKILL 137）。env -i PATH=/bin ./serica build examples/位运算示例.serica --target arm64 -o /tmp/hi 输出 1/7/6 rc=0，codesign -dv 显示 Signature=adhoc、codesign --verify rc=0，run --target arm64 输出 1/7/6 rc=0。arm64 自研后端当前覆盖整数子集（标准库全量 14/194），四目标默认保持 4 目标并可 SERICA_WITH_ARM64=1 追加 arm64。",
   "native_run_arm64_selfdev_ok": true,
   "native_run_default": "PASS_EXTERNAL_CLANG",
   "native_run_default_note": "llvm-ir 经外部 clang 编译运行成功（输出 1/7/6）；不是自研链",
