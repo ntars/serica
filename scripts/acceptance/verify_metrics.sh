@@ -76,12 +76,17 @@ if [ -z "$sh_pass" ] || [ ! "$sh_pass" -ge 0 ] 2>/dev/null; then
   sh_pass=${sh_pass:-0}; sh_skip=${sh_skip:-0}; sh_skip_data=${sh_skip_data:-0}; sh_skip_lib=${sh_skip_lib:-0}; sh_fail=${sh_fail:-0}; sh_total=${sh_total:-0}
 fi
 
-# ── 6. 运行路径（默认 llvm-ir 经外部 clang；自研 arm64 链）──
+# ── 6. 运行路径（arm64 主机默认自研 arm64 链；外部 clang 仅降级）──
 run_out=$(./serica run examples/位运算示例.serica 2>/dev/null); run_rc=$?
 if [ "$run_rc" -eq 0 ] && printf '%s\n' "$run_out" | grep -qx '1' \
    && printf '%s\n' "$run_out" | grep -qx '7' \
    && printf '%s\n' "$run_out" | grep -qx '6'; then
-  native_default=true
+  # 检查 stderr 是否走了自研链（含「自研」字样）
+  if ./serica run examples/位运算示例.serica 2>&1 >/dev/null | grep -q '自研'; then
+    native_default=true  # 自研 arm64 链
+  else
+    native_default=false  # 外部 clang
+  fi
 else
   native_default=false
 fi
@@ -104,7 +109,7 @@ else
   c34=FAIL
 fi
 rm -f /tmp/verify_metrics_c34.$$
-if [ "$native_default" = "true" ]; then native_default_s="PASS_EXTERNAL_CLANG"; else native_default_s="FAIL"; fi
+if [ "$native_default" = "true" ]; then native_default_s="PASS_ARM64_SELFDEV"; else native_default_s="FAIL"; fi
 if [ "$native_arm64" = "true" ]; then native_selfdev_s="PASS"; else native_selfdev_s="FAIL"; fi
 if [ "$c34" = "PASS" ]; then criteria_reason="自研链产物可运行 + 零外部工具链 + 零桩"; else criteria_reason="自研 arm64 链产物不可运行（build 81920 字节、run rc=137）；Makefile build 仍调外部 go；compiler 28 文件含占位/桩/padding 字样"; fi
 if [ "$c34" = "PASS" ] && [ "$cons_failed" -eq 0 ] && [ "$std_failed" -eq 0 ]; then final_s=PASS; else final_s=FAIL; fi
